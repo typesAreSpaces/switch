@@ -64,10 +64,8 @@ struct SwitchView: View {
     }
 
     private var showHeader: Bool {
-        isSpaceMode || !prefs.verticalList || prefs.verticalShowHeader || !model.filterText.isEmpty
+        !prefs.verticalList || prefs.verticalShowHeader || !model.filterText.isEmpty
     }
-
-    private var isSpaceMode: Bool { model.mode == .spaces }
 
     private var panelAnimation: Animation {
         prefs.verticalList
@@ -110,7 +108,7 @@ struct SwitchView: View {
             }
             Spacer()
             if !model.filteredWindows.isEmpty {
-                Text(isSpaceMode ? "\(model.filteredWindows.count) spaces" : "\(model.filteredWindows.count)")
+                Text("\(model.filteredWindows.count)")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -128,7 +126,7 @@ struct SwitchView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        if isSpaceMode || prefs.verticalList {
+                        if prefs.verticalList {
                             LazyVStack(spacing: 4) {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, w in
                                     listRow(window: w, index: idx)
@@ -181,20 +179,29 @@ struct SwitchView: View {
         .transition(.scale(scale: 0.98).combined(with: .opacity))
     }
 
+    private var forwardHintKey: String {
+        switch model.mode {
+        case .allWindows: return HotkeyConfig.shared.allWindowsForward.displayString
+        case .currentApp: return HotkeyConfig.shared.currentAppForward.displayString
+        case .spaces: return HotkeyConfig.shared.spaces.displayString
+        }
+    }
+
+    private var backwardHintKey: String {
+        switch model.mode {
+        case .allWindows: return HotkeyConfig.shared.allWindowsBackward.displayString
+        case .currentApp: return HotkeyConfig.shared.currentAppBackward.displayString
+        case .spaces: return HotkeyConfig.shared.spaces.displayString
+        }
+    }
+
     private var hintStrip: some View {
         Group {
-            if isSpaceMode {
-                HStack(spacing: 8) {
-                    hint("↵", "switch space")
-                    compactHint("↑↓", "nav")
-                    compactHint("1-9", "pick")
-                    if prefs.typeToFilter { compactHint("type", "filter") }
-                    compactHint("esc", "cancel")
-                    Spacer(minLength: 0)
-                }
-            } else if prefs.verticalList {
+            if prefs.verticalList {
                 HStack(spacing: 8) {
                     hint("↵", "switch")
+                    hint(forwardHintKey, "forward")
+                    hint(backwardHintKey, "back")
                     compactHint("↑↓", "nav")
                     compactHint("1-9", "pick")
                     actionHint
@@ -205,6 +212,8 @@ struct SwitchView: View {
             } else {
                 HStack(spacing: 14) {
                     hint("↵", "switch")
+                    hint(forwardHintKey, "forward")
+                    hint(backwardHintKey, "back")
                     hint("←↑↓→", "navigate")
                     hint("1-9", "pick")
                     actionHint
@@ -316,7 +325,7 @@ struct SwitchView: View {
             ZStack(alignment: .bottomLeading) {
                 ZStack {
                     Color.black.opacity(0.22)
-                    if prefs.showThumbnails, let img = model.thumbnails[window.id] {
+                    if let img = model.thumbnails[window.id] {
                         Image(nsImage: img)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
@@ -422,29 +431,16 @@ struct SwitchView: View {
                 }
             }
             Spacer(minLength: 6)
-            if !isSpaceMode && prefs.showStoplights && prefs.verticalShowStoplights && !window.isWindowless {
+            if prefs.showStoplights && prefs.verticalShowStoplights && !window.isWindowless {
                 stoplights(for: window)
                     .opacity(hovered ? 1 : 0.45)
             }
-            if !isSpaceMode && !window.isWindowless && (isPinned(window) || hovered) {
+            if !window.isWindowless && (isPinned(window) || hovered) {
                 pinButton(for: window)
                     .opacity(hovered ? 1 : 0.8)
             }
-            if isSpaceMode {
-                if window.spaceLabel == "Current" {
-                    Text("CURRENT")
-                        .font(.system(size: 9, weight: .semibold))
-                        .tracking(0.5)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(.ultraThinMaterial)
-                        .clipShape(Capsule())
-                }
-            } else {
-                windowBadge(for: window)
-            }
-            if prefs.showThumbnails && prefs.verticalShowPreview {
+            windowBadge(for: window)
+            if prefs.verticalShowPreview {
                 Group {
                     if let img = model.thumbnails[window.id] {
                         Image(nsImage: img)
