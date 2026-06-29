@@ -184,6 +184,7 @@ struct SwitchView: View {
         case .allWindows: return HotkeyConfig.shared.allWindowsForward.displayString
         case .currentApp: return HotkeyConfig.shared.currentAppForward.displayString
         case .spaces: return HotkeyConfig.shared.spaces.displayString
+        case .globalWindows: return HotkeyConfig.shared.globalAllWindowsForward.displayString
         }
     }
 
@@ -192,6 +193,7 @@ struct SwitchView: View {
         case .allWindows: return HotkeyConfig.shared.allWindowsBackward.displayString
         case .currentApp: return HotkeyConfig.shared.currentAppBackward.displayString
         case .spaces: return HotkeyConfig.shared.spaces.displayString
+        case .globalWindows: return HotkeyConfig.shared.globalAllWindowsBackward.displayString
         }
     }
 

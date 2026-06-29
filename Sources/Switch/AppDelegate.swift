@@ -376,6 +376,9 @@ private enum SwitcherPanelSize {
             size = listSize(defaults: defaults, count: count, scale: scale)
         case (.currentApp, false):
             size = gridSize(defaults: defaults, count: count, thumb: thumb, scale: scale)
+        // TODO Rescale this part
+        case (.globalWindows, _):
+            size = NSSize(width: 2000 * scale, height: 1000 * scale)
         }
         return fit(size, on: screen)
     }

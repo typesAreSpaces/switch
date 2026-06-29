@@ -83,7 +83,7 @@ final class SwitchModel: ObservableObject {
         // is raised, all OTHER Arc windows don't cluster ahead of the previously-focused
         // window from a different app. CGWindowList z-order groups windows by app
         // when any one is raised, which is the wrong signal for a window switcher.
-        let enumeration = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID)
+        let enumeration = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID, forceGlobal: mode == .globalWindows)
         let activeFront = enumeration.activeSpace.first
         let ws: [WindowInfo]
         if SwitchPreferences.shared.staticOrder {

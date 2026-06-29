@@ -46,8 +46,9 @@ enum WindowEnumerator {
     }
 
     static func currentWindows(scope: HotkeyManager.Mode, frontmostPID: pid_t?) -> [WindowInfo] {
-        let e = enumerate(scope: scope, frontmostPID: frontmostPID)
+        let e = enumerate(scope: scope, frontmostPID: frontmostPID, forceGlobal: false)
         return e.activeSpace + e.crossSpace
+        //return e.activeSpace;
     }
 
     static func spaceRepresentatives(frontmostPID: pid_t?) -> [WindowInfo] {
@@ -94,18 +95,21 @@ enum WindowEnumerator {
         return Set((activeSpace + realCrossSpace).map { $0.pid })
     }
 
-    static func enumerate(scope: HotkeyManager.Mode, frontmostPID: pid_t?) -> Enumeration {
+    static func enumerate(scope: HotkeyManager.Mode, frontmostPID: pid_t?, forceGlobal: Bool) -> Enumeration {
         let activeSpace = enumerate(option: [.optionOnScreenOnly, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
 
         // UserDefaults read direct — SwitchPreferences is @MainActor and this
         // static func runs from prewarm background queues.
-        let showCross = (UserDefaults.standard.object(forKey: "switch.showCrossSpace") as? Bool) ?? true
+        let showCross = ((UserDefaults.standard.object(forKey: "switch.showCrossSpace") as? Bool) ?? true) || forceGlobal
         let everything = enumerate(option: [.optionAll, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
         let activeIDs = Set(activeSpace.map { $0.id })
         let crossSpace = everything
             .filter { !activeIDs.contains($0.id) }
             .map { var w = $0; w.isCrossSpace = true; return w }
         let annotated = annotateAndPrune(crossSpace)
+        if forceGlobal {
+            return Enumeration(activeSpace: activeSpace, crossSpace: annotated)
+        }
         guard showCross else {
             return Enumeration(activeSpace: activeSpace, crossSpace: annotated.filter { !$0.isCrossSpace })
         }

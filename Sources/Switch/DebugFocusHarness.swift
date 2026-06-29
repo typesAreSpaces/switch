@@ -135,7 +135,7 @@ final class DebugFocusHarness {
     private static func dump(to path: String, focusedWid: CGWindowID? = nil, strategy: String? = nil) {
         let cid = CGSMainConnectionID()
         let frontmost = NSWorkspace.shared.frontmostApplication
-        let all = WindowEnumerator.enumerate(scope: .allWindows, frontmostPID: frontmost?.processIdentifier)
+        let all = WindowEnumerator.enumerate(scope: .allWindows, frontmostPID: frontmost?.processIdentifier, forceGlobal: false)
         func encode(_ w: WindowInfo) -> [String: Any] {
             [
                 "wid": Int(w.id), "pid": Int(w.pid), "app": w.appName, "title": w.title,

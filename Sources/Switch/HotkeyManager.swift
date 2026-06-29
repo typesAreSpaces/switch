@@ -3,7 +3,7 @@ import ApplicationServices
 import CoreGraphics
 
 final class HotkeyManager {
-    enum Mode { case allWindows, currentApp, spaces }
+    enum Mode { case allWindows, currentApp, spaces, globalWindows }
     enum Direction { case left, right, up, down }
 
     var onArm: ((Mode) -> Void)?
@@ -159,6 +159,7 @@ final class HotkeyManager {
         if type == .keyDown {
             let allBinding = HotkeyConfig.shared.allWindows
             let appBinding = HotkeyConfig.shared.currentApp
+            let globalBinding = HotkeyConfig.shared.globalAllWindows
 
             if let stickyBinding = HotkeyConfig.shared.stickyToggle,
                stickyBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
@@ -211,6 +212,13 @@ final class HotkeyManager {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     if armed == nil { armed = .currentApp; armedAt = Date(); advanced = false; onArm?(.currentApp) }
+                }
+                return nil
+            }
+            if globalBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    if armed == nil { armed = .globalWindows; armedAt = Date(); advanced = false; onArm?(.globalWindows) }
                 }
                 return nil
             }
@@ -338,6 +346,13 @@ final class HotkeyManager {
                         self?.onCommit?()
                     }
                 }
+            } else if armed == .globalWindows && !HotkeyConfig.shared.globalAllWindows.modifiersHeld(flags, activeSidedModifiers: activeSidedModifiers) {
+                if !sticky || quickTap {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.armed = nil
+                        self?.onCommit?()
+                    }
+                }
             }
         }
 
@@ -390,6 +405,7 @@ final class HotkeyManager {
         case .allWindows: return HotkeyConfig.shared.allWindows
         case .currentApp: return HotkeyConfig.shared.currentApp
         case .spaces: return HotkeyConfig.shared.spaces
+        case .globalWindows: return HotkeyConfig.shared.globalAllWindows
         }
     }
 
@@ -398,6 +414,7 @@ final class HotkeyManager {
         case .allWindows: return HotkeyConfig.shared.allWindowsForward
         case .currentApp: return HotkeyConfig.shared.currentAppForward
         case .spaces: return HotkeyConfig.shared.spaces
+        case .globalWindows: return HotkeyConfig.shared.globalAllWindowsForward
         }
     }
 
@@ -406,6 +423,7 @@ final class HotkeyManager {
         case .allWindows: return HotkeyConfig.shared.allWindowsBackward
         case .currentApp: return HotkeyConfig.shared.currentAppBackward
         case .spaces: return HotkeyConfig.shared.spaces
+        case .globalWindows: return HotkeyConfig.shared.globalAllWindowsBackward
         }
     }
 

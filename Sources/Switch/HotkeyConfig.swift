@@ -135,6 +135,21 @@ struct HotkeyBinding: Codable, Equatable {
         keyCode: 50, // Backtick
         modifiersRaw: CGEventFlags.maskShift.rawValue
     )
+    
+    static let defaultGlobalAllWindows = HotkeyBinding(
+        keyCode: 48, // Tab
+        modifiersRaw: CGEventFlags.maskCommand.rawValue
+    )
+    
+    static let defaultGlobalAllWindowsForward = HotkeyBinding(
+        keyCode: 48, // Tab
+        modifiersRaw: 0
+    )
+
+    static let defaultGlobalAllWindowsBackward = HotkeyBinding(
+        keyCode: 48, // Tab
+        modifiersRaw: CGEventFlags.maskShift.rawValue
+    )
 
     static func modifierOnly(_ flags: CGEventFlags) -> HotkeyBinding {
         HotkeyBinding(keyCode: modifierOnlyKeyCode, modifiersRaw: flags.rawValue)
@@ -211,6 +226,9 @@ final class HotkeyConfig {
     private let allBackwardKey = "switch.hotkey.allWindows.backward"
     private let appForwardKey = "switch.hotkey.currentApp.forward"
     private let appBackwardKey = "switch.hotkey.currentApp.backward"
+    private let globalAllKey = "switch.hotkey.globalAllWindows"
+    private let globalAllForwardKey = "switch.hotkey.globalAllWindows.forward"
+    private let globalAllBackwardKey = "switch.hotkey.globalAllWindows.backward"
 
     static let didChangeNotification = Notification.Name("com.sanyamgarg.switch.hotkeyConfigDidChange")
 
@@ -262,6 +280,21 @@ final class HotkeyConfig {
         get { load(appBackwardKey) ?? .defaultCurrentAppBackward }
         set { save(newValue, key: appBackwardKey) }
     }
+    
+    var globalAllWindows: HotkeyBinding {
+        get { load(globalAllKey) ?? .defaultGlobalAllWindows }
+        set { save(newValue, key: globalAllKey) }
+    }
+    
+    var globalAllWindowsForward: HotkeyBinding {
+        get { load(globalAllForwardKey) ?? .defaultGlobalAllWindowsForward }
+        set { save(newValue, key: globalAllForwardKey) }
+    }
+
+    var globalAllWindowsBackward: HotkeyBinding {
+        get { load(globalAllBackwardKey) ?? .defaultGlobalAllWindowsBackward }
+        set { save(newValue, key: globalAllBackwardKey) }
+    }
 
     func resetToDefaults() {
         defaults.removeObject(forKey: allKey)
@@ -271,6 +304,9 @@ final class HotkeyConfig {
         defaults.removeObject(forKey: allBackwardKey)
         defaults.removeObject(forKey: appForwardKey)
         defaults.removeObject(forKey: appBackwardKey)
+        defaults.removeObject(forKey: globalAllKey)
+        defaults.removeObject(forKey: globalAllForwardKey)
+        defaults.removeObject(forKey: globalAllBackwardKey)
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
     }
 

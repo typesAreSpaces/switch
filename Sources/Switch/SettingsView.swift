@@ -13,6 +13,10 @@ final class SettingsModel: ObservableObject {
     @Published var allWindowsBackward: HotkeyBinding = HotkeyConfig.shared.allWindowsBackward
     @Published var currentAppForward: HotkeyBinding = HotkeyConfig.shared.currentAppForward
     @Published var currentAppBackward: HotkeyBinding = HotkeyConfig.shared.currentAppBackward
+    @Published var globalAllWindows: HotkeyBinding = HotkeyConfig.shared.globalAllWindows
+    @Published var globalAllWindowsForward: HotkeyBinding = HotkeyConfig.shared.globalAllWindowsForward
+    @Published var globalAllWindowsBackward: HotkeyBinding = HotkeyConfig.shared.globalAllWindowsBackward
+    
 
     init() { refresh() }
 
@@ -27,6 +31,9 @@ final class SettingsModel: ObservableObject {
         allWindowsBackward = HotkeyConfig.shared.allWindowsBackward
         currentAppForward = HotkeyConfig.shared.currentAppForward
         currentAppBackward = HotkeyConfig.shared.currentAppBackward
+        globalAllWindows = HotkeyConfig.shared.globalAllWindows
+        globalAllWindowsForward = HotkeyConfig.shared.globalAllWindowsForward
+        globalAllWindowsBackward = HotkeyConfig.shared.globalAllWindowsBackward
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -78,6 +85,21 @@ final class SettingsModel: ObservableObject {
     func updateCurrentAppBackward(_ b: HotkeyBinding) {
         HotkeyConfig.shared.currentAppBackward = b
         currentAppBackward = b
+    }
+    
+    func updateGlobalAllWindows(_ b: HotkeyBinding) {
+        HotkeyConfig.shared.globalAllWindows = b
+        globalAllWindows = b
+    }
+    
+    func updateGlobalAllWindowsForward(_ b: HotkeyBinding) {
+        HotkeyConfig.shared.globalAllWindowsForward = b
+        globalAllWindowsForward = b
+    }
+
+    func updateGlobalAllWindowsBackward(_ b: HotkeyBinding) {
+        HotkeyConfig.shared.globalAllWindowsBackward = b
+        globalAllWindowsBackward = b
     }
 
     func resetHotkeys() {
@@ -181,14 +203,15 @@ struct SettingsView: View {
                             applyNavigation(b) { model.updateAllWindowsBackward($0) }
                         }
                         
-                        hotkeyRow(label: "Global All windows summon", binding: model.allWindows) { b in
-                            apply(b) { model.updateAllWindows($0) }
+                        Divider().opacity(0.4)
+                        hotkeyRow(label: "Global All windows summon", binding: model.globalAllWindows) { b in
+                            apply(b) { model.updateGlobalAllWindows($0) }
                         }
-                        navigationKeyRow(label: "Global All windows forward", binding: model.allWindowsForward) { b in
-                            applyNavigation(b) { model.updateAllWindowsForward($0) }
+                        navigationKeyRow(label: "Global All windows forward", binding: model.globalAllWindowsForward) { b in
+                            applyNavigation(b) { model.updateGlobalAllWindowsForward($0) }
                         }
-                        navigationKeyRow(label: "Global All windows backward", binding: model.allWindowsBackward) { b in
-                            applyNavigation(b) { model.updateAllWindowsBackward($0) }
+                        navigationKeyRow(label: "Global All windows backward", binding: model.globalAllWindowsBackward) { b in
+                            applyNavigation(b) { model.updateGlobalAllWindowsBackward($0) }
                         }
                         
                         Divider().opacity(0.4)
