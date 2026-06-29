@@ -8,7 +8,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
-    DEVELOPMENT_TEAM: "WCAFS55H9G"
+    #DEVELOPMENT_TEAM: "WCAFS55H9G"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Developer ID Application"
     "CODE_SIGN_IDENTITY[sdk=macosx*]": "Developer ID Application"
