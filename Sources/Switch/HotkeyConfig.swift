@@ -138,7 +138,7 @@ struct HotkeyBinding: Codable, Equatable {
     
     static let defaultGlobalAllWindows = HotkeyBinding(
         keyCode: 48, // Tab
-        modifiersRaw: CGEventFlags.maskCommand.rawValue
+        modifiersRaw: CGEventFlags([.maskCommand, .maskAlternate]).rawValue
     )
     
     static let defaultGlobalAllWindowsForward = HotkeyBinding(
@@ -218,6 +218,7 @@ final class HotkeyConfig {
     static let shared = HotkeyConfig()
 
     private let defaults = UserDefaults.standard
+    private var decodedBindings: [String: (data: Data, binding: HotkeyBinding)] = [:]
     private let allKey = "switch.hotkey.allWindows"
     private let appKey = "switch.hotkey.currentApp"
     private let spacesKey = "switch.hotkey.spaces"
@@ -311,8 +312,14 @@ final class HotkeyConfig {
     }
 
     private func load(_ key: String) -> HotkeyBinding? {
-        guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(HotkeyBinding.self, from: data)
+        guard let data = defaults.data(forKey: key) else {
+            decodedBindings[key] = nil
+            return nil
+        }
+        if let cached = decodedBindings[key], cached.data == data { return cached.binding }
+        guard let binding = try? JSONDecoder().decode(HotkeyBinding.self, from: data) else { return nil }
+        decodedBindings[key] = (data, binding)
+        return binding
     }
 
     private func save(_ b: HotkeyBinding, key: String) {

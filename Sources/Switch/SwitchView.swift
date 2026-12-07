@@ -131,6 +131,8 @@ struct SwitchView: View {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, w in
                                     listRow(window: w, index: idx)
                                         .id(w.id)
+                                        .onAppear { model.thumbnailAppeared(w.id) }
+                                        .onDisappear { model.thumbnailDisappeared(w.id) }
                                 }
                             }
                             .padding(.horizontal, 14)
@@ -141,6 +143,8 @@ struct SwitchView: View {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, w in
                                     tile(window: w, index: idx, list: list)
                                         .id(w.id)
+                                        .onAppear { model.thumbnailAppeared(w.id) }
+                                        .onDisappear { model.thumbnailDisappeared(w.id) }
                                 }
                             }
                             .padding(.horizontal, 22)

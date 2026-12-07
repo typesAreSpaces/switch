@@ -1,0 +1,111 @@
+import AppKit
+
+@main
+struct Regressions {
+    @MainActor static func main() {
+        let prefs = SwitchPreferences.shared
+        let windows = (1...12).map {
+            WindowInfo(id: CGWindowID($0), pid: 0, appName: "App", title: "Window \($0)", bounds: .zero)
+        }
+        WindowEnumerator.fixture = .init(activeSpace: windows, crossSpace: [])
+        let model = SwitchModel()
+
+        model.arm(.allWindows)
+        assert(model.selected == 1, "Forward summon must skip the current window")
+        model.cancel()
+        model.arm(.allWindows, reverse: true)
+        assert(model.selected == 11, "Reverse summon must select the last window")
+        model.cancel()
+        model.arm(.currentApp, reverse: true)
+        assert(model.selected == 11, "Current-app reverse summon must also go backward")
+        model.cancel()
+        model.arm(.globalWindows, reverse: true)
+        assert(model.selected == 11, "Global reverse summon must also go backward")
+
+        for columns in 3...6 {
+            prefs.gridColumns = columns
+            model.selected = 0
+            model.navigate(direction: .down)
+            assert(model.selected == columns, "Down must follow the visible column count")
+            model.navigate(direction: .up)
+            assert(model.selected == 0, "Up must return to the same column")
+        }
+        prefs.verticalList = true
+        model.navigate(direction: .down)
+        assert(model.selected == 1, "List navigation must move one row")
+
+        WindowCloser.succeeds = false
+        model.closeSelected()
+        assert(model.windows.count == 12, "Failed close must keep the tile")
+        WindowCloser.succeeds = true
+        model.closeSelected()
+        assert(model.windows.count == 11, "Successful close must remove the tile")
+        model.cancel()
+
+        // A scoped picker must not erase timestamps belonging to other apps.
+        WindowMRU.touch(windows[1].id)
+        WindowEnumerator.fixture = .init(activeSpace: [windows[0]], crossSpace: [])
+        model.arm(.currentApp)
+        assert(WindowMRU.sorted([windows[0], windows[1]], frontmost: nil).first?.id == windows[1].id,
+               "Current-app switching must preserve other windows' MRU history")
+        model.cancel()
+
+        prefs.includeWindowlessApps = true
+        prefs.blacklist = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        WindowEnumerator.fixture = .init(activeSpace: [], crossSpace: [])
+        model.arm(.allWindows)
+        assert(model.windows.allSatisfy { $0.bundleID.map { !prefs.blacklist.contains($0) } ?? true },
+               "Windowless extras must respect exclusions")
+        model.cancel()
+
+        let all = HotkeyBinding.defaultAllWindows
+        let global = HotkeyBinding.defaultGlobalAllWindows
+        assert(!all.matchesTrigger(keyCode: global.keyCode, flags: global.cgFlags, activeSidedModifiers: []),
+               "The global default must not be intercepted by ordinary switching")
+        assert(global.matchesTrigger(keyCode: global.keyCode, flags: global.cgFlags, activeSidedModifiers: []))
+        assert(HotkeyValidator.reject(keyCode: global.keyCode, flags: global.cgFlags) == nil)
+
+        func positioned(_ id: CGWindowID, _ bounds: CGRect) -> WindowInfo {
+            WindowInfo(id: id, pid: 0, appName: "App", title: "Window", bounds: bounds)
+        }
+        let primary = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        let left = CGRect(x: -1280, y: 0, width: 1280, height: 1024)
+        let above = CGRect(x: 0, y: -900, width: 1440, height: 900)
+        let arranged = [
+            positioned(101, CGRect(x: 100, y: 100, width: 500, height: 400)),
+            positioned(102, CGRect(x: -1000, y: 100, width: 500, height: 400)),
+            positioned(103, CGRect(x: 100, y: -800, width: 500, height: 400)),
+            positioned(104, CGRect(x: -100, y: 100, width: 500, height: 400))
+        ]
+        assert(WindowDisplayFilter.filter(arranged, to: primary).map(\.id) == [101, 104])
+        assert(WindowDisplayFilter.filter(arranged, to: left).map(\.id) == [102, 104])
+        assert(WindowDisplayFilter.filter(arranged, to: above).map(\.id) == [103])
+        assert(WindowDisplayFilter.filter(arranged, to: nil) == arranged,
+               "Disabled filtering or a missing display must preserve the list")
+        let touchingEdge = positioned(105, CGRect(x: 1920, y: 0, width: 500, height: 400))
+        assert(WindowDisplayFilter.filter([touchingEdge], to: primary).isEmpty,
+               "Touching a display edge is not a visible overlap")
+
+        if let display = WindowDisplayFilter.currentDisplayBounds() {
+            prefs.currentDisplayOnly = true
+            prefs.blacklist = []
+            let elsewhere = positioned(201, CGRect(x: display.maxX + 100, y: display.minY, width: 400, height: 300))
+            let here = positioned(202, CGRect(x: display.minX + 10, y: display.minY + 10, width: 400, height: 300))
+            var crossSpace = positioned(203, here.bounds)
+            crossSpace.isCrossSpace = true
+            WindowEnumerator.fixture = .init(activeSpace: [elsewhere, here], crossSpace: [crossSpace])
+            model.arm(.allWindows)
+            assert(model.windows.map(\.id) == [202, 203], "Both Space groups must respect the display filter")
+            assert(model.selected == 0, "Do not skip the first tile when the front window is on another display")
+            assert(model.windows.allSatisfy { !$0.isWindowless }, "Windowless apps have no display assignment")
+            model.cancel()
+            model.arm(.globalWindows)
+            assert(Set(model.windows.map(\.id)) == [202, 203], "Global switching must also respect the display filter")
+            model.cancel()
+        }
+
+        HotkeyRegressions.run()
+        PerformanceRegressions.run()
+        print("Switch regression checks passed")
+    }
+}

@@ -43,6 +43,23 @@ enum WindowEnumerator {
     struct Enumeration {
         let activeSpace: [WindowInfo]
         let crossSpace: [WindowInfo]
+        let windowOwningPIDs: Set<pid_t>
+
+        init(activeSpace: [WindowInfo], crossSpace: [WindowInfo], windowOwningPIDs: Set<pid_t>? = nil) {
+            self.activeSpace = activeSpace
+            self.crossSpace = crossSpace
+            self.windowOwningPIDs = windowOwningPIDs ?? Set((activeSpace + crossSpace).map { $0.pid })
+        }
+    }
+
+    /// Cheap idle maintenance: no AX queries or cross-Space annotation.
+    static func onScreenWindows() -> [WindowInfo] {
+        enumerate(option: [.optionOnScreenOnly, .excludeDesktopElements], scope: .allWindows, frontmostPID: nil)
+    }
+
+    static func liveWindowIDs() -> Set<CGWindowID>? {
+        guard let raw = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        return Set(raw.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
     }
 
     static func currentWindows(scope: HotkeyManager.Mode, frontmostPID: pid_t?) -> [WindowInfo] {
@@ -85,14 +102,7 @@ enum WindowEnumerator {
     }
 
     static func windowOwningPIDs(scope: HotkeyManager.Mode, frontmostPID: pid_t?) -> Set<pid_t> {
-        let activeSpace = enumerate(option: [.optionOnScreenOnly, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
-        let activeIDs = Set(activeSpace.map { $0.id })
-        let everything = enumerate(option: [.optionAll, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
-        let crossSpace = everything
-            .filter { !activeIDs.contains($0.id) }
-            .map { var w = $0; w.isCrossSpace = true; return w }
-        let realCrossSpace = annotateAndPrune(crossSpace)
-        return Set((activeSpace + realCrossSpace).map { $0.pid })
+        enumerate(scope: scope, frontmostPID: frontmostPID, forceGlobal: true).windowOwningPIDs
     }
 
     static func enumerate(scope: HotkeyManager.Mode, frontmostPID: pid_t?, forceGlobal: Bool) -> Enumeration {
@@ -107,16 +117,15 @@ enum WindowEnumerator {
             .filter { !activeIDs.contains($0.id) }
             .map { var w = $0; w.isCrossSpace = true; return w }
         let annotated = annotateAndPrune(crossSpace)
-        if forceGlobal {
-            return Enumeration(activeSpace: activeSpace, crossSpace: annotated)
-        }
-        guard showCross else {
-            return Enumeration(activeSpace: activeSpace, crossSpace: annotated.filter { !$0.isCrossSpace })
-        }
-        return Enumeration(activeSpace: activeSpace, crossSpace: annotated)
+        return Enumeration(
+            activeSpace: activeSpace,
+            crossSpace: showCross ? annotated : annotated.filter { !$0.isCrossSpace },
+            windowOwningPIDs: Set((activeSpace + annotated).map { $0.pid })
+        )
     }
 
     private static func annotateAndPrune(_ candidates: [WindowInfo]) -> [WindowInfo] {
+        guard !candidates.isEmpty else { return [] }
         var minimizedIDs: Set<CGWindowID> = []
         var axBackedIDs: Set<CGWindowID> = []
         for pid in Set(candidates.map { $0.pid }) {
@@ -198,14 +207,7 @@ enum WindowEnumerator {
             return []
         }
         let blacklist = Set(UserDefaults.standard.stringArray(forKey: SwitchPreferences.blacklistKey) ?? [])
-        var blockedPIDs: Set<pid_t> = []
-        if !blacklist.isEmpty {
-            for app in NSWorkspace.shared.runningApplications {
-                if let bid = app.bundleIdentifier, blacklist.contains(bid) {
-                    blockedPIDs.insert(app.processIdentifier)
-                }
-            }
-        }
+        let apps = Dictionary(uniqueKeysWithValues: NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) })
         var out: [WindowInfo] = []
         var seenIDs: Set<CGWindowID> = []
         for d in raw {
@@ -214,10 +216,12 @@ enum WindowEnumerator {
             guard let alpha = d[kCGWindowAlpha as String] as? Double else { continue }
             guard let id = d[kCGWindowNumber as String] as? CGWindowID else { continue }
             guard let pid = d[kCGWindowOwnerPID as String] as? pid_t else { continue }
+            if scope == .currentApp, let f = frontmos
+                tPID, pid != f { continue }
             if skipApps.contains(appName) { continue }
             if isHelperProcess(appName) { continue }
-            if blockedPIDs.contains(pid) { continue }
-            let app = NSRunningApplication(processIdentifier: pid)
+            let app = apps[pid]
+            if let bid = app?.bundleIdentifier, blacklist.contains(bid) { continue }
             if app == nil || app?.activationPolicy != .regular { continue }
             if alpha <= 0 && app?.isHidden != true { continue }
             let title = d[kCGWindowName as String] as? String ?? ""
@@ -235,7 +239,6 @@ enum WindowEnumerator {
             // Chrome windows that shared the same active-tab title.
             if seenIDs.contains(id) { continue }
             seenIDs.insert(id)
-            if scope == .currentApp, let f = frontmostPID, pid != f { continue }
             out.append(WindowInfo(
                 id: id,
                 pid: pid,

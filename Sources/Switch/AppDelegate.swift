@@ -46,12 +46,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let window = SwitcherWindow(model: model)
         let hotkey = HotkeyManager()
 
-        hotkey.onArm = { [weak self] mode in
+        hotkey.onArm = { [weak self] mode, reverse in
             if SettingsWindow.shared.isVisible {
                 self?.hotkey?.clearArmed()
                 return
             }
-            model.arm(mode)
+            model.arm(mode, reverse: reverse)
             self?.schedulePresent(window: window)
         }
         hotkey.onAdvance = { [weak self] reverse in
@@ -177,14 +177,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             startFocusTrackerIfNeeded()
         }
 
-        // Background poll: as soon as both are granted, install the tap.
+        // Poll only while waiting for permission; normal operation needs no TCC polling.
         permsTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             if self.requiredPermissionsGranted {
                 self.startHotkeyIfNeeded()
                 self.startFocusTrackerIfNeeded()
+                self.permsTimer?.invalidate()
+                self.permsTimer = nil
             }
         }
+        permsTimer?.tolerance = 0.2
 
         // Watchdog: armed with no panel visible and none pending means the tap
         // is consuming keystrokes for a picker that doesn't exist (the "keyboard
@@ -197,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+        armedWatchdog?.tolerance = 0.2
 
         // A click in another app while the picker floats (sticky mode) should
         // dismiss it; otherwise the panel lingers and the tap keeps eating keys.
@@ -246,9 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Seed the AX window cache right away — the prewarm timer only runs
         // after the first arm, and a window that goes fullscreen before then
         // would otherwise be unfocusable in Chromium apps.
-        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let pids = Set(WindowEnumerator.currentWindows(scope: .allWindows, frontmostPID: frontmost).map { $0.pid })
         Task.detached(priority: .utility) {
+            let pids = Set(WindowEnumerator.onScreenWindows().map { $0.pid })
             AXWindowCache.capture(pids: pids)
         }
     }
@@ -350,6 +353,8 @@ final class SwitcherWindow: NSPanel {
             ))
         }
         orderFrontRegardless()
+        // Quick flips that commit before presentation never need screenshots.
+        model.beginThumbnailPresentation()
     }
 
     func dismiss() {

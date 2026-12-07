@@ -5,7 +5,13 @@ import ScreenCaptureKit
 actor WindowSnapshotter {
     static let shared = WindowSnapshotter()
 
-    private var cache: [CGWindowID: NSImage] = [:]
+    private let cache: NSCache<NSNumber, NSImage> = {
+        let cache = NSCache<NSNumber, NSImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        cache.countLimit = 128
+        return cache
+    }()
+    private var cachedIDs: Set<CGWindowID> = []
     private var inFlight: Set<CGWindowID> = []
     private var shareableContent: SCShareableContent?
     private var shareableContentAt: Date = .distantPast
@@ -31,18 +37,20 @@ actor WindowSnapshotter {
     }
 
     func snapshot(for id: CGWindowID, force: Bool = false) async -> NSImage? {
-        if !force, let img = cache[id] { return img }
+        guard !Task.isCancelled else { return nil }
+        if !force, let img = cache.object(forKey: NSNumber(value: id)) { return img }
         if inFlight.contains(id) { return nil }
         inFlight.insert(id)
         defer { inFlight.remove(id) }
 
         if let img = captureViaCG(id: id) {
-            cache[id] = img
+            store(img, for: id)
             return img
         }
 
-        if let img = await captureViaSCK(id: id) {
-            cache[id] = img
+        guard !Task.isCancelled else { return nil }
+        if let img = await captureViaSCK(id: id), !Task.isCancelled {
+            store(img, for: id)
             return img
         }
         return nil
@@ -52,14 +60,16 @@ actor WindowSnapshotter {
         if !isShareable(id) { return nil }
         do {
             guard let content = await currentShareableContent(),
+                  !Task.isCancelled,
                   let scWindow = content.windows.first(where: { $0.windowID == id }) else { return nil }
             var filter: SCContentFilter?
             var reason: NSString?
             _ = switch_try({ filter = SCContentFilter(desktopIndependentWindow: scWindow) }, &reason)
             guard let filter else { return nil }
             let cfg = SCStreamConfiguration()
-            cfg.width = max(1, Int(scWindow.frame.width))
-            cfg.height = max(1, Int(scWindow.frame.height))
+            let size = ThumbnailSizing.size(for: scWindow.frame.size)
+            cfg.width = Int(size.width)
+            cfg.height = Int(size.height)
             cfg.showsCursor = false
             let cg = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
             return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
@@ -83,16 +93,34 @@ actor WindowSnapshotter {
             return nil
         }
         guard cg.width > 0, cg.height > 0 else { return nil }
-        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        let size = ThumbnailSizing.size(for: CGSize(width: cg.width, height: cg.height))
+        guard let context = CGContext(data: nil, width: Int(size.width), height: Int(size.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(cg, in: CGRect(origin: .zero, size: size))
+        guard let thumbnail = context.makeImage() else { return nil }
+        return NSImage(cgImage: thumbnail, size: size)
+    }
+
+    private func store(_ image: NSImage, for id: CGWindowID) {
+        let cost = Int(image.size.width) * Int(image.size.height) * 4
+        cache.setObject(image, forKey: NSNumber(value: id), cost: cost)
+        cachedIDs.insert(id)
     }
 
     func purge() {
-        cache.removeAll()
+        cache.removeAllObjects()
+        cachedIDs.removeAll()
     }
 
     /// Drop cached entries for windows no longer in `keep`. Used by the pre-warm path
     /// so live thumbs survive between panel opens but dead window IDs don't accumulate.
     func purge(keeping keep: Set<CGWindowID>) {
-        cache = cache.filter { keep.contains($0.key) }
+        for id in cachedIDs.subtracting(keep) {
+            cache.removeObject(forKey: NSNumber(value: id))
+        }
+        cachedIDs.formIntersection(keep)
     }
 }

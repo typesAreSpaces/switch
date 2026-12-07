@@ -12,11 +12,15 @@ import ApplicationServices
 /// a11y tree.
 enum AXWindowCache {
     private static let lock = NSLock()
+    private static let captureLock = NSLock()
     private static var cache: [CGWindowID: AXUIElement] = [:]
 
     static func capture(pids: Set<pid_t>) {
+        guard captureLock.try() else { return }
+        defer { captureLock.unlock() }
         for pid in pids {
             let appAX = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(appAX, 0.3)
             var ref: CFTypeRef?
             guard AXUIElementCopyAttributeValue(appAX, kAXWindowsAttribute as CFString, &ref) == .success,
                   let axWindows = ref as? [AXUIElement] else { continue }
@@ -39,8 +43,11 @@ enum AXWindowCache {
 
     /// Drop entries whose windows no longer exist anywhere.
     static func purgeDead() {
-        let raw = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        let live = Set(raw.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        guard let live = WindowEnumerator.liveWindowIDs() else { return }
+        purge(keeping: live)
+    }
+
+    static func purge(keeping live: Set<CGWindowID>) {
         lock.lock()
         cache = cache.filter { live.contains($0.key) }
         lock.unlock()

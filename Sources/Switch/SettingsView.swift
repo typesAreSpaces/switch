@@ -257,6 +257,13 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 26) {
                 section("Behavior") {
                     VStack(spacing: 0) {
+                        row(title: "Current display only",
+                            detail: "Show windows on the display under your pointer. Apps with no windows are omitted.") {
+                            Toggle("", isOn: $prefs.currentDisplayOnly)
+                                .labelsHidden().toggleStyle(.switch)
+                                .tint(prefs.accent.color)
+                        }
+                        Divider().opacity(0.4)
                         row(title: "Sticky picker",
                             detail: "Release ⌘ to leave the picker open. Return to switch, Esc to cancel.") {
                             Toggle("", isOn: $prefs.stickyMode)
@@ -272,7 +279,7 @@ struct SettingsView: View {
                         }
                         Divider().opacity(0.4)
                         row(title: "Type to filter",
-                            detail: "Filter windows by typing while the picker is open. When disabled, ⌘W/⌘Q/⌘H work directly.") {
+                            detail: "Typing filters windows and keeps the picker open until Return or Esc. When disabled, ⌘W/⌘Q/⌘H work directly.") {
                             Toggle("", isOn: $prefs.typeToFilter)
                                 .labelsHidden().toggleStyle(.switch)
                                 .tint(prefs.accent.color)

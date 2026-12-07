@@ -11,11 +11,19 @@ settings:
     #DEVELOPMENT_TEAM: "WCAFS55H9G"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Developer ID Application"
-    "CODE_SIGN_IDENTITY[sdk=macosx*]": "Developer ID Application"
 packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.0.0
+schemes:
+  Switch:
+    build:
+      targets:
+        Switch: all
+    run:
+      config: Debug
+    archive:
+      config: Release
 targets:
   Switch:
     type: application

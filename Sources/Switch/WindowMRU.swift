@@ -42,4 +42,11 @@ enum WindowMRU {
         lock.lock(); defer { lock.unlock() }
         stamps = stamps.filter { ids.contains($0.key) }
     }
+
+    /// Picker scope and exclusions do not determine whether a window still exists.
+    static func purgeDead() {
+        guard let raw = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return }
+        let liveIDs = Set(raw.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        purge(keeping: liveIDs)
+    }
 }

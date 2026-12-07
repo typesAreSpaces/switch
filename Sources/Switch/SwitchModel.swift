@@ -3,12 +3,16 @@ import SwiftUI
 
 @MainActor
 final class SwitchModel: ObservableObject {
-    @Published var windows: [WindowInfo] = []
+    @Published var windows: [WindowInfo] = [] {
+        didSet { cachedFilter = nil }
+    }
     @Published var selected: Int = 0
     @Published var mode: HotkeyManager.Mode = .allWindows
     @Published var visible: Bool = false
     @Published var thumbnails: [CGWindowID: NSImage] = [:]
-    @Published var filterText: String = ""
+    @Published var filterText: String = "" {
+        didSet { cachedFilter = nil }
+    }
     @Published var panelSize = CGSize(width: 880, height: 560)
 
     /// Set by AppDelegate so the view can request a commit + window dismiss from a mouse click.
@@ -19,21 +23,69 @@ final class SwitchModel: ObservableObject {
     private var refreshTimer: Timer?
     private var prewarmTimer: Timer?
     private var hasArmedOnce = false
+    private var cachedFilter: [WindowInfo]?
+    private var thumbnailTask: Task<Void, Never>?
+    private var thumbnailGeneration = 0
+    private var isPrewarming = false
+    private var displayedThumbnailIDs: Set<CGWindowID> = []
+    private var pendingThumbnailIDs: Set<CGWindowID> = []
+    private var panelPresented = false
+
+    func beginThumbnailPresentation() {
+        guard visible else { return }
+        panelPresented = true
+        requestThumbnails(for: thumbnailTargets, force: false)
+    }
+
+    private var thumbnailTargets: [WindowInfo] {
+        let list = filteredWindows.filter { !$0.isWindowless }
+        if !displayedThumbnailIDs.isEmpty {
+            return list.filter { displayedThumbnailIDs.contains($0.id) }
+        }
+        var initial = Array(list.prefix(12))
+        let filtered = filteredWindows
+        if filtered.indices.contains(selected), !filtered[selected].isWindowless,
+           !initial.contains(where: { $0.id == filtered[selected].id }) {
+            if initial.count == 12 { initial.removeLast() }
+            initial.insert(filtered[selected], at: 0)
+        }
+        return initial
+    }
+
+    func thumbnailAppeared(_ id: CGWindowID) {
+        displayedThumbnailIDs.insert(id)
+        guard visible, thumbnails[id] == nil,
+              let window = windows.first(where: { $0.id == id }), !window.isWindowless else { return }
+        if thumbnailTask != nil {
+            pendingThumbnailIDs.insert(id)
+        } else {
+            requestThumbnails(for: [window], force: false)
+        }
+    }
+
+    func thumbnailDisappeared(_ id: CGWindowID) {
+        displayedThumbnailIDs.remove(id)
+        pendingThumbnailIDs.remove(id)
+        if thumbnails[id] != nil { thumbnails[id] = nil }
+    }
 
     var filteredWindows: [WindowInfo] {
         let q = filterText.lowercased()
         if q.isEmpty { return windows }
+        if let cachedFilter { return cachedFilter }
+        let pattern = Array(q)
         let scored: [(WindowInfo, Int)] = windows.compactMap { w in
-            let a = Self.fuzzyScore(pattern: q, target: w.appName.lowercased())
-            let t = Self.fuzzyScore(pattern: q, target: w.title.lowercased())
+            let a = Self.fuzzyScore(pattern: pattern, target: w.appName.lowercased())
+            let t = Self.fuzzyScore(pattern: pattern, target: w.title.lowercased())
             guard let s = [a, t].compactMap({ $0 }).max() else { return nil }
             return (w, s)
         }
-        return scored.sorted { $0.1 > $1.1 }.map { $0.0 }
+        let result = scored.sorted { $0.1 > $1.1 }.map { $0.0 }
+        cachedFilter = result
+        return result
     }
 
-    private static func fuzzyScore(pattern: String, target: String) -> Int? {
-        let pat = Array(pattern)
+    private static func fuzzyScore(pattern pat: [Character], target: String) -> Int? {
         let tgt = Array(target)
         var score = 0
         var patIdx = 0
@@ -51,7 +103,8 @@ final class SwitchModel: ObservableObject {
         return patIdx == pat.count ? score : nil
     }
 
-    func arm(_ mode: HotkeyManager.Mode) {
+    func arm(_ mode: HotkeyManager.Mode, reverse: Bool = false) {
+        cancelThumbnailFetch()
         self.mode = mode
         filterText = ""
         let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -59,18 +112,12 @@ final class SwitchModel: ObservableObject {
             let final = WindowEnumerator.spaceRepresentatives(frontmostPID: frontmostPID)
             windows = final
             if let current = final.firstIndex(where: { !$0.isCrossSpace }), final.count > 1 {
-                selected = (current + 1) % final.count
+                selected = (current + (reverse ? final.count - 1 : 1)) % final.count
             } else {
                 selected = 0
             }
             visible = true
-            let liveIDs = Set(final.map { $0.id })
-            Task {
-                if SwitchPreferences.shared.showThumbnails, #available(macOS 14.0, *) {
-                    await WindowSnapshotter.shared.purge(keeping: liveIDs)
-                }
-                await fetchThumbnails(for: final, force: false)
-            }
+            requestThumbnails(for: thumbnailTargets, force: false)
             startRefreshTimer()
             if !hasArmedOnce {
                 hasArmedOnce = true
@@ -83,7 +130,12 @@ final class SwitchModel: ObservableObject {
         // is raised, all OTHER Arc windows don't cluster ahead of the previously-focused
         // window from a different app. CGWindowList z-order groups windows by app
         // when any one is raised, which is the wrong signal for a window switcher.
-        let enumeration = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID, forceGlobal: mode == .globalWindows)
+        let allDisplays = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID, forceGlobal: mode == .globalWindows)
+        let displayBounds = SwitchPreferences.shared.currentDisplayOnly ? WindowDisplayFilter.currentDisplayBounds() : nil
+        let enumeration = WindowEnumerator.Enumeration(
+            activeSpace: WindowDisplayFilter.filter(allDisplays.activeSpace, to: displayBounds),
+            crossSpace: WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds)
+        )
         let activeFront = enumeration.activeSpace.first
         let ws: [WindowInfo]
         if SwitchPreferences.shared.staticOrder {
@@ -107,11 +159,17 @@ final class SwitchModel: ObservableObject {
             ws = activeSorted + crossSorted
         }
         var final = ws
-        if SwitchPreferences.shared.includeWindowlessApps && mode == .allWindows {
-            let switchablePIDs = WindowEnumerator.windowOwningPIDs(scope: mode, frontmostPID: frontmostPID)
+        if SwitchPreferences.shared.includeWindowlessApps && mode == .allWindows && !SwitchPreferences.shared.currentDisplayOnly {
+            let switchablePIDs = allDisplays.windowOwningPIDs
             let ownBundle = Bundle.main.bundleIdentifier
+            let blacklist = SwitchPreferences.shared.blacklist
             let extras = NSWorkspace.shared.runningApplications
-                .filter { $0.activationPolicy == .regular && !switchablePIDs.contains($0.processIdentifier) && $0.bundleIdentifier != ownBundle }
+                .filter {
+                    $0.activationPolicy == .regular
+                        && !switchablePIDs.contains($0.processIdentifier)
+                        && $0.bundleIdentifier != ownBundle
+                        && !($0.bundleIdentifier.map { blacklist.contains($0) } ?? false)
+                }
                 .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
                 .map { app in
                     WindowInfo(
@@ -134,23 +192,22 @@ final class SwitchModel: ObservableObject {
                 return aP && !bP
             }
         }
-        WindowMRU.purge(keeping: Set(final.map { $0.id }))
         windows = final
-        selected = SwitchPreferences.shared.stickyMode ? 0 : (final.count > 1 ? 1 : 0)
+        let currentWindowWasFiltered = displayBounds != nil && allDisplays.activeSpace.first.map { current in
+            !final.contains { $0.id == current.id }
+        } == true
+        if SwitchPreferences.shared.stickyMode || final.count < 2 {
+            selected = 0
+        } else {
+            selected = reverse ? final.count - 1 : (currentWindowWasFiltered ? 0 : 1)
+        }
         visible = true
-        let liveIDs = Set(final.filter { !$0.isWindowless }.map { $0.id })
         let thumbTargets = final.filter { !$0.isWindowless }
         let capturePIDs = Set(thumbTargets.map { $0.pid })
         Task.detached(priority: .utility) {
             AXWindowCache.capture(pids: capturePIDs)
         }
-        Task {
-            if SwitchPreferences.shared.showThumbnails, #available(macOS 14.0, *) {
-                // Don't full-purge — pre-warmed thumbs are valid as long as the window still exists.
-                await WindowSnapshotter.shared.purge(keeping: liveIDs)
-            }
-            await fetchThumbnails(for: thumbTargets, force: false)
-        }
+        requestThumbnails(for: thumbnailTargets, force: false)
         startRefreshTimer()
         if !hasArmedOnce {
             hasArmedOnce = true
@@ -166,7 +223,7 @@ final class SwitchModel: ObservableObject {
 
     func close(_ target: WindowInfo) {
         guard mode != .spaces else { return }
-        WindowCloser.close(target)
+        guard WindowCloser.close(target) else { return }
         windows.removeAll { $0.id == target.id }
         thumbnails[target.id] = nil
         let remaining = filteredWindows
@@ -185,11 +242,12 @@ final class SwitchModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 guard SwitchPreferences.shared.showThumbnails else { return }
-                let ws = self.windows
+                let ws = self.thumbnailTargets
                 guard !ws.isEmpty, self.visible else { return }
-                await self.fetchThumbnails(for: ws, force: self.mode != .spaces)
+                self.requestThumbnails(for: ws, force: self.mode != .spaces)
             }
         }
+        refreshTimer?.tolerance = 0.3
     }
 
     private func stopRefreshTimer() {
@@ -206,28 +264,33 @@ final class SwitchModel: ObservableObject {
                 await self.prewarmCache()
             }
         }
+        prewarmTimer?.tolerance = 1.0
     }
 
     private func prewarmCache() async {
-        let frontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let ws = WindowEnumerator.currentWindows(scope: .allWindows, frontmostPID: frontmost)
-        let liveIDs = Set(ws.map { $0.id })
+        guard !isPrewarming else { return }
+        isPrewarming = true
+        defer { isPrewarming = false }
         // Keep AX elements for every visible window on hand: once a window goes
         // fullscreen on its own Space, Chromium apps stop enumerating it via AX
         // and this cached element is the only way to focus it.
-        let capturePIDs = Set(ws.map { $0.pid })
-        Task.detached(priority: .utility) {
-            AXWindowCache.purgeDead()
-            AXWindowCache.capture(pids: capturePIDs)
-        }
-        guard SwitchPreferences.shared.showThumbnails, #available(macOS 14.0, *) else { return }
-        await WindowSnapshotter.shared.purge(keeping: liveIDs)
-        await withTaskGroup(of: Void.self) { group in
-            for w in ws {
-                group.addTask {
-                    _ = await WindowSnapshotter.shared.snapshot(for: w.id, force: false)
-                }
+        let (ws, liveIDs) = await Task.detached(priority: .utility) {
+            let ws = WindowEnumerator.onScreenWindows()
+            let liveIDs = WindowEnumerator.liveWindowIDs()
+            if let liveIDs {
+                WindowMRU.purge(keeping: liveIDs)
+                AXWindowCache.purge(keeping: liveIDs)
             }
+            AXWindowCache.capture(pids: Set(ws.map { $0.pid }))
+            return (ws, liveIDs)
+        }.value
+        guard !visible else { return }
+        guard SwitchPreferences.shared.showThumbnails, #available(macOS 14.0, *) else { return }
+        if let liveIDs { await WindowSnapshotter.shared.purge(keeping: liveIDs) }
+        // Warm a small recent working set, with one capture at a time while idle.
+        for window in WindowMRU.sorted(ws, frontmost: ws.first).prefix(12) {
+            guard !visible else { break }
+            _ = await WindowSnapshotter.shared.snapshot(for: window.id, force: false)
         }
     }
 
@@ -242,7 +305,7 @@ final class SwitchModel: ObservableObject {
         let list = filteredWindows
         guard !list.isEmpty else { return }
         let n = list.count
-        let cols = SwitchPreferences.shared.verticalList ? 1 : 4
+        let cols = SwitchPreferences.shared.verticalList ? 1 : max(1, SwitchPreferences.shared.gridColumns)
         let delta: Int
         switch direction {
         case .left:  delta = -1
@@ -309,6 +372,7 @@ final class SwitchModel: ObservableObject {
     }
 
     private func teardown() {
+        cancelThumbnailFetch()
         visible = false
         windows = []
         thumbnails = [:]
@@ -316,21 +380,62 @@ final class SwitchModel: ObservableObject {
         stopRefreshTimer()
     }
 
-    private func fetchThumbnails(for windows: [WindowInfo], force: Bool) async {
+    private func cancelThumbnailFetch() {
+        thumbnailGeneration &+= 1
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        displayedThumbnailIDs.removeAll()
+        pendingThumbnailIDs.removeAll()
+        panelPresented = false
+    }
+
+    private func requestThumbnails(for windows: [WindowInfo], force: Bool) {
+        guard thumbnailTask == nil, !windows.isEmpty, visible, panelPresented,
+              SwitchPreferences.shared.showThumbnails else { return }
+        let generation = thumbnailGeneration
+        thumbnailTask = Task { [weak self] in
+            guard let self else { return }
+            await self.fetchThumbnails(for: windows.filter { !$0.isWindowless }, force: force, generation: generation)
+            if self.thumbnailGeneration == generation {
+                self.thumbnailTask = nil
+                let pending = self.windows.filter {
+                    self.pendingThumbnailIDs.contains($0.id) && self.displayedThumbnailIDs.contains($0.id)
+                }
+                self.pendingThumbnailIDs.removeAll()
+                self.requestThumbnails(for: pending, force: false)
+            }
+        }
+    }
+
+    private func fetchThumbnails(for windows: [WindowInfo], force: Bool, generation: Int) async {
         guard SwitchPreferences.shared.showThumbnails else {
             thumbnails = [:]
             return
         }
         if #available(macOS 14.0, *) {
             await withTaskGroup(of: (CGWindowID, NSImage?).self) { group in
-                for w in windows {
+                var pending = windows.makeIterator()
+                func enqueue(_ w: WindowInfo) {
                     group.addTask {
+                        guard !Task.isCancelled else { return (w.id, nil) }
                         let img = await WindowSnapshotter.shared.snapshot(for: w.id, force: force)
                         return (w.id, img)
                     }
                 }
+                // Bound capture requests instead of launching one task per window.
+                for _ in 0..<4 {
+                    if let w = pending.next() { enqueue(w) }
+                }
                 for await (id, img) in group {
-                    if let img { thumbnails[id] = img }
+                    guard !Task.isCancelled, visible, thumbnailGeneration == generation,
+                          SwitchPreferences.shared.showThumbnails else {
+                        group.cancelAll()
+                        break
+                    }
+                    if let img, thumbnails[id] !== img,
+                       (displayedThumbnailIDs.isEmpty || displayedThumbnailIDs.contains(id)),
+                       self.windows.contains(where: { $0.id == id }) { thumbnails[id] = img }
+                    if let w = pending.next() { enqueue(w) }
                 }
             }
         }

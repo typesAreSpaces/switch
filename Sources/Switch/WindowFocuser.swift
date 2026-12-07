@@ -145,7 +145,8 @@ enum AppCloser {
 }
 
 enum WindowCloser {
-    static func close(_ window: WindowInfo) { pressButton(window, attribute: kAXCloseButtonAttribute) }
+    @discardableResult
+    static func close(_ window: WindowInfo) -> Bool { pressButton(window, attribute: kAXCloseButtonAttribute) }
 }
 
 enum WindowMinimizer {
@@ -157,20 +158,22 @@ enum WindowZoomer {
 }
 
 /// Press one of the stoplight buttons on the AX window matching `window`. Best-effort.
-private func pressButton(_ window: WindowInfo, attribute: String) {
+@discardableResult
+private func pressButton(_ window: WindowInfo, attribute: String) -> Bool {
+    guard !window.isWindowless else { return false }
     let appAX = AXUIElementCreateApplication(window.pid)
     var ref: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(appAX, kAXWindowsAttribute as CFString, &ref) == .success,
-          let axWindows = ref as? [AXUIElement] else { return }
+    let axWindows = (AXUIElementCopyAttributeValue(appAX, kAXWindowsAttribute as CFString, &ref) == .success
+        ? ref as? [AXUIElement] : nil) ?? []
     let exact = axWindows.first(where: { axWindowID($0) == window.id })
     let target = exact
-        ?? axWindows.first(where: { AXHelpers.title(of: $0) == window.title })
-        ?? axWindows.first
-    guard let target else { return }
+        ?? AXWindowCache.element(for: window.id)
+    // Titles are not unique; never act on an arbitrary sibling window.
+    guard let target, axWindowID(target) == window.id else { return false }
     var btnRef: CFTypeRef?
     guard AXUIElementCopyAttributeValue(target, attribute as CFString, &btnRef) == .success,
-          let btnObj = btnRef else { return }
-    AXUIElementPerformAction(btnObj as! AXUIElement, kAXPressAction as CFString)
+          let btnObj = btnRef else { return false }
+    return AXUIElementPerformAction(btnObj as! AXUIElement, kAXPressAction as CFString) == .success
 }
 
 enum AXHelpers {

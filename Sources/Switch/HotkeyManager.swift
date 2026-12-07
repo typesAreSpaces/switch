@@ -6,7 +6,7 @@ final class HotkeyManager {
     enum Mode { case allWindows, currentApp, spaces, globalWindows }
     enum Direction { case left, right, up, down }
 
-    var onArm: ((Mode) -> Void)?
+    var onArm: ((Mode, Bool) -> Void)?
     var onAdvance: ((Bool) -> Void)?
     var onCommit: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -26,6 +26,7 @@ final class HotkeyManager {
     private var armed: Mode?
     private var armedAt: Date?
     private var advanced = false
+    private var stickyForTyping = false
     private var previousFlags: CGEventFlags = []
     private var activeSidedModifiers = Set<SidedModifierKey>()
     private static let stickyQuickTapMS: Double = 200
@@ -139,7 +140,8 @@ final class HotkeyManager {
         self.source = src
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    // Internal so regression checks can exercise events without installing a global tap.
+    func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
@@ -202,23 +204,26 @@ final class HotkeyManager {
             }
 
             if allBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
+                let reverse = matchesNavigationKey(HotkeyConfig.shared.allWindowsBackward, keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers, armBinding: allBinding)
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    if armed == nil { armed = .allWindows; armedAt = Date(); advanced = false; onArm?(.allWindows) }
+                    if armed == nil { armed = .allWindows; armedAt = Date(); advanced = false; stickyForTyping = false; onArm?(.allWindows, reverse) }
                 }
                 return nil
             }
             if appBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
+                let reverse = matchesNavigationKey(HotkeyConfig.shared.currentAppBackward, keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers, armBinding: appBinding)
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    if armed == nil { armed = .currentApp; armedAt = Date(); advanced = false; onArm?(.currentApp) }
+                    if armed == nil { armed = .currentApp; armedAt = Date(); advanced = false; stickyForTyping = false; onArm?(.currentApp, reverse) }
                 }
                 return nil
             }
             if globalBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
+                let reverse = matchesNavigationKey(HotkeyConfig.shared.globalAllWindowsBackward, keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers, armBinding: globalBinding)
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    if armed == nil { armed = .globalWindows; armedAt = Date(); advanced = false; onArm?(.globalWindows) }
+                    if armed == nil { armed = .globalWindows; armedAt = Date(); advanced = false; stickyForTyping = false; onArm?(.globalWindows, reverse) }
                 }
                 return nil
             }
@@ -229,14 +234,14 @@ final class HotkeyManager {
                 let actionModifierMatches = cmd && (sticky || !typeToFilter || shift)
                 if kc == Self.kcEscape {
                     DispatchQueue.main.async { [weak self] in
-                        self?.armed = nil
+                        self?.clearArmed()
                         self?.onCancel?()
                     }
                     return nil
                 }
                 if kc == Self.kcReturn || kc == Self.kcKeypadEnter {
                     DispatchQueue.main.async { [weak self] in
-                        self?.armed = nil
+                        self?.clearArmed()
                         self?.onCommit?()
                     }
                     return nil
@@ -267,7 +272,7 @@ final class HotkeyManager {
                 }
                 if cmd && kc == Self.kcComma {
                     DispatchQueue.main.async { [weak self] in
-                        self?.armed = nil
+                        self?.clearArmed()
                         self?.onCancel?()
                         self?.onOpenSettings?()
                     }
@@ -288,6 +293,9 @@ final class HotkeyManager {
                     return nil
                 }
                 if typeToFilter, let c = filterChar(from: event) {
+                    // Latch immediately: modifier release may arrive before the
+                    // queued filter callback, even during the quick-tap interval.
+                    stickyForTyping = true
                     DispatchQueue.main.async { [weak self] in
                         self?.onFilterAppend?(c)
                     }
@@ -333,23 +341,23 @@ final class HotkeyManager {
                 }
             }
             if armed == .allWindows && !HotkeyConfig.shared.allWindows.modifiersHeld(flags, activeSidedModifiers: activeSidedModifiers) {
-                if !sticky || quickTap {
+                if !stickyForTyping && (!sticky || quickTap) {
                     DispatchQueue.main.async { [weak self] in
-                        self?.armed = nil
+                        self?.clearArmed()
                         self?.onCommit?()
                     }
                 }
             } else if armed == .currentApp && !HotkeyConfig.shared.currentApp.modifiersHeld(flags, activeSidedModifiers: activeSidedModifiers) {
-                if !sticky || quickTap {
+                if !stickyForTyping && (!sticky || quickTap) {
                     DispatchQueue.main.async { [weak self] in
-                        self?.armed = nil
+                        self?.clearArmed()
                         self?.onCommit?()
                     }
                 }
             } else if armed == .globalWindows && !HotkeyConfig.shared.globalAllWindows.modifiersHeld(flags, activeSidedModifiers: activeSidedModifiers) {
-                if !sticky || quickTap {
+                if !stickyForTyping && (!sticky || quickTap) {
                     DispatchQueue.main.async { [weak self] in
-                        self?.armed = nil
+                        self?.clearArmed()
                         self?.onCommit?()
                     }
                 }
@@ -366,6 +374,7 @@ final class HotkeyManager {
         armed = nil
         armedAt = nil
         advanced = false
+        stickyForTyping = false
     }
 
     /// Reinstall the tap so the new HotkeyConfig is picked up. Called when bindings change.

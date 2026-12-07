@@ -44,6 +44,10 @@ final class SwitchPreferences: ObservableObject {
         didSet { UserDefaults.standard.set(showCrossSpace, forKey: crossSpaceKey) }
     }
 
+    @Published var currentDisplayOnly: Bool {
+        didSet { UserDefaults.standard.set(currentDisplayOnly, forKey: SwitchPreferences.currentDisplayOnlyKey) }
+    }
+
     @Published var stickyMode: Bool {
         didSet { UserDefaults.standard.set(stickyMode, forKey: SwitchPreferences.stickyModeKey) }
     }
@@ -127,6 +131,7 @@ final class SwitchPreferences: ObservableObject {
     private let accentKey = "switch.accent"
     private let crossSpaceKey = "switch.showCrossSpace"
     nonisolated static let stickyModeKey = "switch.stickyMode"
+    nonisolated static let currentDisplayOnlyKey = "switch.currentDisplayOnly"
     private let disableMouseKey = "switch.disableMouse"
     nonisolated static let verticalListKey = "switch.verticalList"
     nonisolated static let blacklistKey = "switch.blacklist"
@@ -150,6 +155,7 @@ final class SwitchPreferences: ObservableObject {
     private init() {
         accent = AccentChoice(rawValue: UserDefaults.standard.string(forKey: accentKey) ?? "") ?? .system
         showCrossSpace = (UserDefaults.standard.object(forKey: crossSpaceKey) as? Bool) ?? true
+        currentDisplayOnly = UserDefaults.standard.bool(forKey: SwitchPreferences.currentDisplayOnlyKey)
         stickyMode = UserDefaults.standard.bool(forKey: SwitchPreferences.stickyModeKey)
         disableMouse = UserDefaults.standard.bool(forKey: "switch.disableMouse")
         verticalList = UserDefaults.standard.bool(forKey: SwitchPreferences.verticalListKey)
