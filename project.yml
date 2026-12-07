@@ -1,6 +1,6 @@
 name: Switch
 options:
-  bundleIdPrefix: com.sanyamgarg
+  bundleIdPrefix: 
   deploymentTarget:
     macOS: "14.0"
   createIntermediateGroups: true
@@ -37,7 +37,7 @@ targets:
     settings:
       base:
         PRODUCT_NAME: Switch
-        PRODUCT_BUNDLE_IDENTIFIER: com.sanyamgarg.switch
+        PRODUCT_BUNDLE_IDENTIFIER: 
         INFOPLIST_FILE: Sources/Switch/Resources/Info.plist
         ENABLE_HARDENED_RUNTIME: YES
         ENABLE_APP_SANDBOX: NO
@@ -47,4 +47,4 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: Sources/Switch/Switch-Bridging-Header.h
       configs:
         Debug:
-          PRODUCT_BUNDLE_IDENTIFIER: com.sanyamgarg.switch.debug
+          PRODUCT_BUNDLE_IDENTIFIER: 
