@@ -21,8 +21,9 @@ enum PerformanceRegressions {
         prefs.includeWindowlessApps = false
         prefs.showThumbnails = false
         let model = SwitchModel()
+        let fixtureOrigin = WindowDisplayFilter.currentDisplayBounds()?.origin ?? .zero
         let windows = (1000..<1100).map {
-            WindowInfo(id: CGWindowID($0), pid: 0, appName: "Editor", title: "Project \($0)", bounds: .zero)
+            WindowInfo(id: CGWindowID($0), pid: 0, appName: "Editor", title: "Project \($0)", bounds: CGRect(origin: fixtureOrigin, size: CGSize(width: 400, height: 300)))
         }
         model.windows = windows
         model.filterText = "proj"

@@ -109,5 +109,49 @@ enum HotkeyRegressions {
             assert(commits == 4 && !manager.isArmed && filter == previousFilter,
                    "Disabled filtering must preserve modifier-release switching")
         }
+
+        for binding in [HotkeyBinding.defaultAllWindows, .defaultGlobalAllWindows] {
+            configure(sticky: false)
+            let manager = HotkeyManager()
+            var advances: [Bool] = []
+            manager.onAdvance = { advances.append($0) }
+            send(manager, .keyDown, key: binding.keyCode, flags: binding.cgFlags)
+            drainCallbacks()
+            assert(manager.isArmed)
+
+            let shifted = binding.cgFlags.union(.maskShift)
+            send(manager, .flagsChanged, key: 60, flags: shifted)
+            drainCallbacks()
+            assert(advances == [true], "Pressing Right Shift alone must cycle backward")
+            send(manager, .flagsChanged, key: 60, flags: binding.cgFlags)
+            drainCallbacks()
+            assert(advances == [true], "Releasing Right Shift must not advance")
+            send(manager, .flagsChanged, key: 60, flags: shifted)
+            drainCallbacks()
+            assert(advances == [true, true], "Each Right Shift press must cycle once")
+            send(manager, .keyDown, key: binding.keyCode, flags: shifted)
+            drainCallbacks()
+            assert(advances == [true, true, true], "Shift+Tab must continue cycling backward")
+            send(manager, .flagsChanged, key: 60, flags: binding.cgFlags)
+            send(manager, .flagsChanged, key: 56, flags: shifted)
+            drainCallbacks()
+            assert(advances.count == 3, "Left Shift alone must not trigger the Right Shift shortcut")
+            send(manager, .flagsChanged, key: 60, flags: shifted)
+            drainCallbacks()
+            assert(advances.count == 4 && advances.allSatisfy { $0 },
+                   "Right Shift must work even while Left Shift is held")
+            send(manager, .flagsChanged, key: 60, flags: shifted)
+            send(manager, .flagsChanged, key: 56, flags: binding.cgFlags)
+
+            send(manager, .keyDown, key: 0, flags: binding.cgFlags, text: "a")
+            send(manager, .flagsChanged, key: 55, flags: [])
+            drainCallbacks()
+            assert(manager.isArmed, "Typing must keep the picker armed")
+            send(manager, .flagsChanged, key: 60, flags: .maskShift)
+            drainCallbacks()
+            assert(advances.count == 5 && advances.allSatisfy { $0 },
+                   "Right Shift must also work after typing makes the picker sticky")
+            manager.clearArmed()
+        }
     }
 }

@@ -131,10 +131,12 @@ final class SwitchModel: ObservableObject {
         // window from a different app. CGWindowList z-order groups windows by app
         // when any one is raised, which is the wrong signal for a window switcher.
         let allDisplays = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID, forceGlobal: mode == .globalWindows)
-        let displayBounds = SwitchPreferences.shared.currentDisplayOnly ? WindowDisplayFilter.currentDisplayBounds() : nil
+        let restrictDisplay = mode == .allWindows
+            || (mode == .currentApp && SwitchPreferences.shared.currentDisplayOnly)
+        let displayBounds = restrictDisplay ? WindowDisplayFilter.currentDisplayBounds() : nil
         let enumeration = WindowEnumerator.Enumeration(
             activeSpace: WindowDisplayFilter.filter(allDisplays.activeSpace, to: displayBounds),
-            crossSpace: WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds)
+            crossSpace: mode == .allWindows ? [] : WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds)
         )
         let activeFront = enumeration.activeSpace.first
         let ws: [WindowInfo]
@@ -159,7 +161,9 @@ final class SwitchModel: ObservableObject {
             ws = activeSorted + crossSorted
         }
         var final = ws
-        if SwitchPreferences.shared.includeWindowlessApps && mode == .allWindows && !SwitchPreferences.shared.currentDisplayOnly {
+        // Windowless apps have no desktop/display assignment, so they belong
+        // only in the global picker when explicitly enabled.
+        if SwitchPreferences.shared.includeWindowlessApps && mode == .globalWindows {
             let switchablePIDs = allDisplays.windowOwningPIDs
             let ownBundle = Bundle.main.bundleIdentifier
             let blacklist = SwitchPreferences.shared.blacklist

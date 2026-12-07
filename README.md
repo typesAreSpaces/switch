@@ -22,7 +22,11 @@ Install full Xcode and XcodeGen (`brew install xcodegen`), then run:
 bash scripts/install-local.sh
 ```
 
-The script builds and verifies Release before stopping Switch and replacing `/Applications/Switch.app`. It restores the previous app if replacement fails, preserves preferences, and launches the new build. It requests administrator access only if the destination requires it. Build output is saved in `build/local-install/build.log`.
+The script builds and verifies Release before stopping Switch and replacing `/Applications/Switch.app`. It restores the previous app if replacement fails, preserves preferences, and launches the new build. The full build log, including the build-success marker and warnings, is saved in `build/local-install/build.log`.
+
+After a verified replacement, it resets Accessibility and Screen Recording approvals for the replaced bundle ID and attempts cleanup for the known local, original, and debug Switch bundle IDs. Add `--reset-bundle-id YOUR.PREVIOUS.ID` for older custom builds. Use `--keep-permissions` to skip cleanup. Failed resets report retry commands; a failure for the replaced app or an explicitly requested ID returns an error while leaving the verified new app installed. Missing legacy IDs are reported without failing installation. Administrator access is requested only if the destination requires it.
+
+`tccutil` resets approval decisions; it does not guarantee removal of every stale row shown in System Settings. Launching the new app may immediately create a new “Switch” entry. Use `--no-launch` to inspect cleanup before launching. If stale rows remain after reopening Privacy & Security, select the old entry and use the remove (−) button where available. Grant the new app's permissions when prompted.
 
 Local builds use ad-hoc signing and remove quarantine metadata only from the rebuilt app. Gatekeeper remains enabled. The stable local bundle ID is `com.sanyamgarg.switch.local`, so the first local build has separate preferences and permission grants from the downloaded app. Accessibility and Screen Recording permissions may need to be re-enabled after ad-hoc rebuilds.
 
@@ -51,8 +55,9 @@ Or quit Switch and drag `Switch.app` from `/Applications` to the Trash.
 
 ## Shortcuts
 
-- ⌘-Tab cycles all windows
-- ⌥⌘-Tab cycles windows across all Spaces, even when Cross-Space is off
+- ⌘-Tab cycles windows on the current display and desktop
+- ⌥⌘-Tab cycles windows across every display and desktop
+- Right Shift steps backward in either all-windows picker; Shift-Tab also cycles backward
 - ⌥-` cycles within the current app
 - type to filter inline
 - 1-9 (or numpad) picks a tile
@@ -62,11 +67,13 @@ Or quit Switch and drag `Switch.app` from `/Applications` to the Trash.
 
 ## Cross-Space
 
-Windows on other Spaces show up in the picker, badged OTHER SPACE. Pick one and it moves to your current Space, no Mission Control animation. Toggle off, and choose whether to mix Spaces by recency, in Settings → Cross-Space.
+All Windows summon is limited to the desktop on the display under your pointer. Global All Windows summon includes every display and desktop, regardless of the display and cross-Space preferences. Windows on other Spaces are badged; picking one brings it to your current Space, except fullscreen windows, which retain their own Space.
+
+Settings → Picker → Cross-Space → Current app: other Spaces controls cross-Space inclusion for Current app summon. The recency setting controls whether global and cross-Space results are grouped by desktop or mixed by recent use.
 
 ## Current display only
 
-Settings → Picker → Behavior → Current display only. Show windows on the monitor under your pointer, including windows that overlap that monitor. This applies to ordinary, current-app, and global window switching. Apps without windows are omitted while this setting is on. Disabled by default.
+All Windows always uses the display under your pointer, including windows that overlap that display. Global All Windows always uses every display. Settings → Picker → Behavior → Current app: current display only optionally applies display filtering to Current app summon. Apps without windows have no desktop/display assignment and appear only in Global All Windows when explicitly enabled.
 
 ## Vertical list
 

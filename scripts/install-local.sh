@@ -14,6 +14,11 @@ BACKUP_APP=""
 REPLACEMENT_STARTED=0
 INSTALLED=0
 USE_SUDO=0
+RESET_PERMISSIONS=1
+OLD_BUNDLE_ID=""
+PERMISSION_RESET_FAILED=0
+# A sentinel keeps empty array expansion compatible with macOS Bash 3 + nounset.
+EXTRA_RESET_BUNDLE_IDS=("")
 
 usage() {
     cat <<'EOF'
@@ -29,12 +34,15 @@ and replaces Switch.app. A failed replacement restores the previous app.
   --notary-profile NAME   Notarize using stored notarytool credentials; requires
                           a Developer ID Application signing identity
   --no-launch            Install without launching the rebuilt app
+  --keep-permissions     Keep the previous app's privacy permissions (by default
+                          Accessibility and Screen Recording are reset)
+  --reset-bundle-id ID    Also reset a previous custom Switch bundle ID (repeatable)
   -h, --help             Show this help
 
 Requires full Xcode and XcodeGen (brew install xcodegen).
 Set DEVELOPER_DIR to use an Xcode installation other than the selected one.
-Local ad-hoc builds do not require an Apple Developer account. Accessibility and
-Screen Recording permission may need to be granted again after changing signing.
+Local ad-hoc builds do not require an Apple Developer account. After replacement,
+grant Accessibility and Screen Recording to the new app in System Settings.
 EOF
 }
 
@@ -50,6 +58,8 @@ while [[ $# -gt 0 ]]; do
         --team-id) need_value "$@"; TEAM_ID="$2"; shift 2 ;;
         --notary-profile) need_value "$@"; NOTARY_PROFILE="$2"; shift 2 ;;
         --no-launch) LAUNCH=0; shift ;;
+        --keep-permissions) RESET_PERMISSIONS=0; shift ;;
+        --reset-bundle-id) need_value "$@"; EXTRA_RESET_BUNDLE_IDS+=("$2"); shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; die "Unknown option: $1" ;;
     esac
@@ -59,6 +69,13 @@ done
 [[ "$EUID" -ne 0 ]] || die "Run as your normal user, without sudo. The script requests sudo for installation if needed."
 [[ "$INSTALL_DIR" == /* && "$INSTALL_DIR" != *$'\n'* ]] || die "--install-dir must be an absolute path."
 [[ "$BUNDLE_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || die "Invalid bundle identifier: $BUNDLE_ID"
+for reset_id in "${EXTRA_RESET_BUNDLE_IDS[@]}"; do
+    [[ -n "$reset_id" ]] || continue
+    [[ "$reset_id" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] || die "Invalid permission-reset bundle identifier: $reset_id"
+done
+if [[ "$RESET_PERMISSIONS" -eq 0 && "${#EXTRA_RESET_BUNDLE_IDS[@]}" -gt 1 ]]; then
+    die "--keep-permissions cannot be combined with --reset-bundle-id."
+fi
 if [[ -n "$NOTARY_PROFILE" && "$SIGNING_IDENTITY" == - ]]; then
     die "Notarization requires --sign-identity with your Developer ID Application certificate."
 fi
@@ -89,7 +106,9 @@ if [[ "$SIGNING_IDENTITY" == - ]]; then
 fi
 
 log "Building and signing Release (the installed app is still untouched)"
-if ! xcodebuild -quiet \
+# Xcode 27 can emit a false SwiftCompile "exit code 0" error with -quiet.
+# Keep the full output and the actual exit status (pipefail) in the build log.
+if ! xcodebuild \
     -project "$PROJECT_DIR/Switch.xcodeproj" \
     -scheme Switch \
     -configuration Release \
@@ -106,6 +125,7 @@ if ! xcodebuild -quiet \
     build 2>&1 | tee "$BUILD_LOG"; then
     die "Build failed; the installed app was not changed. See $BUILD_LOG"
 fi
+log "Release build completed successfully"
 
 [[ -x "$BUILT_APP/Contents/MacOS/Switch" ]] || die "The build did not produce a runnable Switch.app."
 ACTUAL_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BUILT_APP/Contents/Info.plist")
@@ -113,7 +133,7 @@ ACTUAL_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BUIL
 
 # Scope quarantine removal to this locally built app; do not alter Gatekeeper.
 xattr -dr com.apple.quarantine "$BUILT_APP" 2>/dev/null || true
-codesign --verify --deep --strict --verbose=2 "$BUILT_APP"
+codesign --verify --deep --strict "$BUILT_APP"
 
 if [[ -n "$NOTARY_PROFILE" ]]; then
     log "Notarizing the signed app"
@@ -170,6 +190,15 @@ if [[ -e "$DESTINATION" || -L "$DESTINATION" ]]; then
     EXISTING_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$DESTINATION/Contents/Info.plist" 2>/dev/null) \
         || die "Existing $DESTINATION is not a readable app bundle."
     [[ "$EXISTING_EXECUTABLE" == Switch ]] || die "Refusing to replace an app whose executable is not Switch."
+    if [[ "$RESET_PERMISSIONS" -eq 1 ]]; then
+        OLD_BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$DESTINATION/Contents/Info.plist" 2>/dev/null) \
+            || die "Cannot identify the old app for permission cleanup. Use --keep-permissions to skip cleanup."
+        [[ "$OLD_BUNDLE_ID" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]] \
+            || die "Refusing to reset permissions for an invalid bundle identifier."
+    fi
+fi
+if [[ "$RESET_PERMISSIONS" -eq 1 ]]; then
+    command -v tccutil >/dev/null || die "tccutil is required to reset Switch permissions."
 fi
 
 STAGING_DIR=$(install_command /usr/bin/mktemp -d "$INSTALL_DIR/.switch-install.XXXXXX")
@@ -178,7 +207,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 STAGED_APP="$STAGING_DIR/Switch.app"
 install_command /usr/bin/ditto "$BUILT_APP" "$STAGED_APP"
-install_command codesign --verify --deep --strict --verbose=2 "$STAGED_APP"
+install_command codesign --verify --deep --strict "$STAGED_APP"
 
 log "Stopping the current user's Switch process"
 CURRENT_UID=$(id -u)
@@ -201,8 +230,42 @@ if [[ -e "$DESTINATION" || -L "$DESTINATION" ]]; then
 fi
 REPLACEMENT_STARTED=1
 install_command /bin/mv "$STAGED_APP" "$DESTINATION"
-codesign --verify --deep --strict --verbose=2 "$DESTINATION"
+codesign --verify --deep --strict "$DESTINATION"
 INSTALLED=1
+
+if [[ "$RESET_PERMISSIONS" -eq 1 ]]; then
+    log "Resetting current and legacy Switch privacy approvals"
+    # Run as the logged-in user, even when filesystem installation needed sudo.
+    # Do this after verification so rollback never revokes the old app's grants.
+    RESET_IDS=("$OLD_BUNDLE_ID" com.sanyamgarg.switch.local com.sanyamgarg.switch com.sanyamgarg.switch.debug "${EXTRA_RESET_BUNDLE_IDS[@]}")
+    SEEN_RESET_IDS=("")
+    for reset_id in "${RESET_IDS[@]}"; do
+        [[ -n "$reset_id" ]] || continue
+        already_reset=0
+        for seen_id in "${SEEN_RESET_IDS[@]}"; do
+            if [[ "$seen_id" == "$reset_id" ]]; then already_reset=1; break; fi
+        done
+        [[ "$already_reset" -eq 0 ]] || continue
+        SEEN_RESET_IDS+=("$reset_id")
+        required_reset=0
+        if [[ "$reset_id" == "$OLD_BUNDLE_ID" ]]; then required_reset=1; fi
+        for extra_id in "${EXTRA_RESET_BUNDLE_IDS[@]}"; do
+            if [[ "$reset_id" == "$extra_id" ]]; then required_reset=1; fi
+        done
+        for service in Accessibility ScreenCapture; do
+            if reset_output=$(tccutil reset "$service" "$reset_id" 2>&1); then
+                printf '%s\n' "$reset_output"
+            else
+                if [[ "$required_reset" -eq 1 ]]; then PERMISSION_RESET_FAILED=1; fi
+                printf 'Could not reset %s for %s: %s\n' "$service" "$reset_id" "$reset_output" >&2
+                printf 'Retry: tccutil reset %s %s\n' "$service" "$reset_id" >&2
+            fi
+        done
+    done
+    printf 'Approval resets do not guarantee every stale Privacy list row disappears.\n'
+    printf 'If old Switch rows remain, reopen System Settings > Privacy & Security, select the old row and use the remove (-) button where available.\n'
+    printf 'Launching the new Switch can immediately add a new row with the same display name. Use --no-launch to inspect cleanup before launching.\n'
+fi
 
 log "Installed $DESTINATION"
 printf 'Bundle ID: %s\n' "$BUNDLE_ID"
@@ -211,3 +274,4 @@ if [[ "$SIGNING_IDENTITY" == - ]]; then
     printf 'Signed for local use (ad-hoc); this is not an Apple-notarized distribution build.\n'
 fi
 if [[ "$LAUNCH" -eq 1 ]]; then open "$DESTINATION"; fi
+if [[ "$PERMISSION_RESET_FAILED" -eq 1 ]]; then exit 1; fi

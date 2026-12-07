@@ -257,8 +257,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 26) {
                 section("Behavior") {
                     VStack(spacing: 0) {
-                        row(title: "Current display only",
-                            detail: "Show windows on the display under your pointer. Apps with no windows are omitted.") {
+                        row(title: "Current app: current display only",
+                            detail: "Limit Current app summon to the display under your pointer. All Windows always uses that display; Global always uses every display.") {
                             Toggle("", isOn: $prefs.currentDisplayOnly)
                                 .labelsHidden().toggleStyle(.switch)
                                 .tint(prefs.accent.color)
@@ -297,7 +297,7 @@ struct SettingsView: View {
                         }
                         Divider().opacity(0.4)
                         row(title: "Include apps with no windows",
-                            detail: "Show running Dock apps that don't currently have any windows. Picking one activates the app.") {
+                            detail: "Show running apps with no windows in Global All Windows. Picking one activates the app.") {
                             Toggle("", isOn: $prefs.includeWindowlessApps)
                                 .labelsHidden().toggleStyle(.switch)
                                 .tint(prefs.accent.color)
@@ -389,8 +389,8 @@ struct SettingsView: View {
 
                 section("Cross-Space") {
                     VStack(spacing: 0) {
-                        row(title: "Show cross-Space windows",
-                            detail: "Include windows on other Spaces. Picking one moves it to your current Space.") {
+                        row(title: "Current app: other Spaces",
+                            detail: "Include other desktops for Current app summon. All Windows stays on the current desktop; Global always includes every desktop.") {
                             Toggle("", isOn: $prefs.showCrossSpace)
                                 .labelsHidden().toggleStyle(.switch)
                                 .tint(prefs.accent.color)

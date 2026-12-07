@@ -108,9 +108,17 @@ enum WindowEnumerator {
     static func enumerate(scope: HotkeyManager.Mode, frontmostPID: pid_t?, forceGlobal: Bool) -> Enumeration {
         let activeSpace = enumerate(option: [.optionOnScreenOnly, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
 
+        // All Windows is strictly the visible desktop. In particular, hidden
+        // and minimized windows must not leak in from another desktop through
+        // the cross-Space preference or their annotation flags.
+        if scope == .allWindows && !forceGlobal {
+            return Enumeration(activeSpace: activeSpace, crossSpace: [])
+        }
+
         // UserDefaults read direct — SwitchPreferences is @MainActor and this
         // static func runs from prewarm background queues.
-        let showCross = ((UserDefaults.standard.object(forKey: "switch.showCrossSpace") as? Bool) ?? true) || forceGlobal
+        let showCross = scope == .globalWindows || forceGlobal
+            || ((UserDefaults.standard.object(forKey: "switch.showCrossSpace") as? Bool) ?? true)
         let everything = enumerate(option: [.optionAll, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
         let activeIDs = Set(activeSpace.map { $0.id })
         let crossSpace = everything
@@ -216,8 +224,7 @@ enum WindowEnumerator {
             guard let alpha = d[kCGWindowAlpha as String] as? Double else { continue }
             guard let id = d[kCGWindowNumber as String] as? CGWindowID else { continue }
             guard let pid = d[kCGWindowOwnerPID as String] as? pid_t else { continue }
-            if scope == .currentApp, let f = frontmos
-                tPID, pid != f { continue }
+            if scope == .currentApp, let f = frontmostPID, pid != f { continue }
             if skipApps.contains(appName) { continue }
             if isHelperProcess(appName) { continue }
             let app = apps[pid]

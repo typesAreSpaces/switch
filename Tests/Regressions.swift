@@ -3,9 +3,19 @@ import AppKit
 @main
 struct Regressions {
     @MainActor static func main() {
+        runFunctionalChecks()
+        HotkeyRegressions.run()
+        PerformanceRegressions.run()
+        print("Switch regression checks passed")
+    }
+
+    // Release this model before the other suites pump the run loop. Its idle
+    // timer must not prewarm the performance suite's shared screenshot fixture.
+    @MainActor private static func runFunctionalChecks() {
         let prefs = SwitchPreferences.shared
+        let fixtureOrigin = WindowDisplayFilter.currentDisplayBounds()?.origin ?? .zero
         let windows = (1...12).map {
-            WindowInfo(id: CGWindowID($0), pid: 0, appName: "App", title: "Window \($0)", bounds: .zero)
+            WindowInfo(id: CGWindowID($0), pid: 0, appName: "App", title: "Window \($0)", bounds: CGRect(origin: fixtureOrigin, size: CGSize(width: 400, height: 300)))
         }
         WindowEnumerator.fixture = .init(activeSpace: windows, crossSpace: [])
         let model = SwitchModel()
@@ -53,7 +63,7 @@ struct Regressions {
         prefs.includeWindowlessApps = true
         prefs.blacklist = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         WindowEnumerator.fixture = .init(activeSpace: [], crossSpace: [])
-        model.arm(.allWindows)
+        model.arm(.globalWindows)
         assert(model.windows.allSatisfy { $0.bundleID.map { !prefs.blacklist.contains($0) } ?? true },
                "Windowless extras must respect exclusions")
         model.cancel()
@@ -93,19 +103,27 @@ struct Regressions {
             let here = positioned(202, CGRect(x: display.minX + 10, y: display.minY + 10, width: 400, height: 300))
             var crossSpace = positioned(203, here.bounds)
             crossSpace.isCrossSpace = true
-            WindowEnumerator.fixture = .init(activeSpace: [elsewhere, here], crossSpace: [crossSpace])
-            model.arm(.allWindows)
-            assert(model.windows.map(\.id) == [202, 203], "Both Space groups must respect the display filter")
-            assert(model.selected == 0, "Do not skip the first tile when the front window is on another display")
-            assert(model.windows.allSatisfy { !$0.isWindowless }, "Windowless apps have no display assignment")
-            model.cancel()
-            model.arm(.globalWindows)
-            assert(Set(model.windows.map(\.id)) == [202, 203], "Global switching must also respect the display filter")
-            model.cancel()
+            var hiddenElsewhere = positioned(204, here.bounds)
+            hiddenElsewhere.isHidden = true
+            // Annotation used to clear isCrossSpace for hidden/minimized windows.
+            // They still must not leak into the strict current-desktop picker.
+            for listLayout in [false, true] {
+                prefs.verticalList = listLayout
+                for displayPreference in [false, true] {
+                    prefs.currentDisplayOnly = displayPreference
+                    WindowEnumerator.fixture = .init(activeSpace: [elsewhere, here], crossSpace: [crossSpace, hiddenElsewhere])
+                    model.arm(.allWindows)
+                    assert(model.windows.map(\.id) == [202], "All Windows must show only the current display and desktop")
+                    assert(model.selected == 0, "Do not skip the first tile when the front window is on another display")
+                    assert(model.windows.allSatisfy { !$0.isWindowless }, "Windowless apps have no display assignment")
+                    model.cancel()
+                    prefs.includeWindowlessApps = false
+                    model.arm(.globalWindows)
+                    assert(Set(model.windows.map(\.id)) == [201, 202, 203, 204], "Global must include every display and desktop regardless of display preference")
+                    model.cancel()
+                }
+            }
         }
 
-        HotkeyRegressions.run()
-        PerformanceRegressions.run()
-        print("Switch regression checks passed")
     }
 }

@@ -311,7 +311,13 @@ final class HotkeyManager {
                 let armBinding = binding(for: armed)
                 let forwardBinding = forwardBinding(for: armed)
                 let backwardBinding = backwardBinding(for: armed)
-                if matchesNavigationModifier(
+                // Right Shift is a standalone backward step in both all-window
+                // pickers, including sticky sessions with no summon modifiers held.
+                let rightShiftPressed = (armed == .allWindows || armed == .globalWindows)
+                    && kc == 60
+                    && activeSidedModifiers.contains(.rightShift)
+                    && !priorSidedModifiers.contains(.rightShift)
+                if rightShiftPressed || matchesNavigationModifier(
                     backwardBinding,
                     flags: flags,
                     previousFlags: priorFlags,
