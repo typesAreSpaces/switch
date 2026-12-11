@@ -110,6 +110,76 @@ enum HotkeyRegressions {
                    "Disabled filtering must preserve modifier-release switching")
         }
 
+        // Changing scope must win over navigation, including when both modes
+        // share a key and the destination chord matches the old forward binding.
+        for customKey in [false, true] {
+            for sticky in [false, true] {
+                for reverse in [false, true] {
+                    let modes: [HotkeyManager.Mode] = [.allWindows, .globalWindows]
+                    var bindings: [HotkeyBinding] = [.defaultAllWindows, .defaultGlobalAllWindows]
+                    if customKey {
+                        bindings = bindings.map { HotkeyBinding(keyCode: 0, modifiersRaw: $0.modifiersRaw) }
+                    }
+                    configure(sticky: sticky)
+                    var arguments = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+                    let keys = ["allWindows", "globalAllWindows"]
+                    for (key, binding) in zip(keys, bindings) {
+                        arguments["switch.hotkey.\(key)"] = try! JSONEncoder().encode(binding)
+                        arguments["switch.hotkey.\(key).forward"] = try! JSONEncoder().encode(
+                            HotkeyBinding(keyCode: binding.keyCode, modifiersRaw: 0))
+                        arguments["switch.hotkey.\(key).backward"] = try! JSONEncoder().encode(
+                            HotkeyBinding(keyCode: binding.keyCode, modifiersRaw: CGEventFlags.maskShift.rawValue))
+                    }
+                    arguments["switch.hotkey.stickyToggle"] = try! JSONEncoder().encode(HotkeyBinding.empty)
+                    defaults.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
+
+                    for source in modes.indices {
+                        for destination in modes.indices where source != destination {
+                            let manager = HotkeyManager()
+                            var arms: [HotkeyManager.Mode] = []
+                            var directions: [Bool] = []
+                            var advances: [Bool] = []
+                            var commits = 0
+                            var cancels = 0
+                            manager.onArm = { arms.append($0); directions.append($1) }
+                            manager.onAdvance = { advances.append($0) }
+                            manager.onCommit = { commits += 1 }
+                            manager.onCancel = { cancels += 1 }
+
+                            let initial = bindings[source]
+                            send(manager, .keyDown, key: initial.keyCode, flags: initial.cgFlags)
+                            drainCallbacks()
+                            let target = bindings[destination]
+                            let flags = reverse ? target.cgFlags.union(.maskShift) : target.cgFlags
+                            send(manager, .keyDown, key: target.keyCode, flags: flags)
+                            drainCallbacks()
+                            assert(arms == [modes[source], modes[destination]] && directions == [false, reverse],
+                                   "The other summon chord must change modes with the requested direction")
+                            assert(advances.isEmpty && commits == 0 && cancels == 0 && manager.isArmed,
+                                   "Changing modes must keep the session open without advancing the old picker")
+
+                            send(manager, .keyDown, key: target.keyCode, flags: flags)
+                            drainCallbacks()
+                            assert(arms.count == 2 && advances == [reverse],
+                                   "Repeating the destination shortcut must navigate the new picker")
+                            if modes[source] == .globalWindows && modes[destination] == .allWindows {
+                                send(manager, .flagsChanged, key: 58, flags: .maskCommand)
+                                drainCallbacks()
+                                assert(commits == 0 && manager.isArmed,
+                                       "Releasing the old mode's extra modifier must not commit the new mode")
+                            }
+                            send(manager, .flagsChanged, key: 55, flags: [])
+                            drainCallbacks()
+                            assert(sticky ? (commits == 0 && manager.isArmed) : (commits == 1 && !manager.isArmed),
+                                   "Modifier release must follow the destination mode and sticky preference")
+                            manager.clearArmed()
+                        }
+                    }
+                }
+            }
+        }
+        defaults.setVolatileDomain(originalArguments, forName: UserDefaults.argumentDomain)
+
         for binding in [HotkeyBinding.defaultAllWindows, .defaultGlobalAllWindows] {
             configure(sticky: false)
             let manager = HotkeyManager()

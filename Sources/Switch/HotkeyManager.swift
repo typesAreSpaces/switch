@@ -159,14 +159,36 @@ final class HotkeyManager {
         }
 
         if type == .keyDown {
-            let allBinding = HotkeyConfig.shared.allWindows
-            let appBinding = HotkeyConfig.shared.currentApp
-            let globalBinding = HotkeyConfig.shared.globalAllWindows
-
             if let stickyBinding = HotkeyConfig.shared.stickyToggle,
                stickyBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
                 DispatchQueue.main.async { [weak self] in
                     self?.onStickyToggle?()
+                }
+                return nil
+            }
+
+            // A summon chord for another mode takes priority over navigation:
+            // e.g. Command-Tab also looks like forward navigation in the global picker.
+            let triggeredMode = [Mode.allWindows, .currentApp, .globalWindows].first {
+                binding(for: $0).matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers)
+            }
+            let canChangeWindowScope = (armed == .allWindows || armed == .globalWindows)
+                && (triggeredMode == .allWindows || triggeredMode == .globalWindows)
+            if let mode = triggeredMode, mode != armed, armed == nil || canChangeWindowScope {
+                let reverse = matchesNavigationKey(
+                    backwardBinding(for: mode),
+                    keyCode: kc,
+                    flags: flags,
+                    activeSidedModifiers: activeSidedModifiers,
+                    armBinding: binding(for: mode)
+                )
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, armed != mode else { return }
+                    armed = mode
+                    armedAt = Date()
+                    advanced = false
+                    stickyForTyping = false
+                    onArm?(mode, reverse)
                 }
                 return nil
             }
@@ -203,30 +225,8 @@ final class HotkeyManager {
                 }
             }
 
-            if allBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
-                let reverse = matchesNavigationKey(HotkeyConfig.shared.allWindowsBackward, keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers, armBinding: allBinding)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    if armed == nil { armed = .allWindows; armedAt = Date(); advanced = false; stickyForTyping = false; onArm?(.allWindows, reverse) }
-                }
-                return nil
-            }
-            if appBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
-                let reverse = matchesNavigationKey(HotkeyConfig.shared.currentAppBackward, keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers, armBinding: appBinding)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    if armed == nil { armed = .currentApp; armedAt = Date(); advanced = false; stickyForTyping = false; onArm?(.currentApp, reverse) }
-                }
-                return nil
-            }
-            if globalBinding.matchesTrigger(keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers) {
-                let reverse = matchesNavigationKey(HotkeyConfig.shared.globalAllWindowsBackward, keyCode: kc, flags: flags, activeSidedModifiers: activeSidedModifiers, armBinding: globalBinding)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    if armed == nil { armed = .globalWindows; armedAt = Date(); advanced = false; stickyForTyping = false; onArm?(.globalWindows, reverse) }
-                }
-                return nil
-            }
+            // A repeated summon without a matching navigation binding is consumed.
+            if triggeredMode != nil { return nil }
 
             if armed != nil {
                 let sticky = UserDefaults.standard.bool(forKey: SwitchPreferences.stickyModeKey)
