@@ -37,95 +37,95 @@ final class SwitchPreferences: ObservableObject {
     }
 
     @Published var accent: AccentChoice {
-        didSet { UserDefaults.standard.set(accent.rawValue, forKey: accentKey) }
+        didSet { ConfigurationFile.shared.set(accent.rawValue, forKey: accentKey) }
     }
 
     @Published var showCrossSpace: Bool {
-        didSet { UserDefaults.standard.set(showCrossSpace, forKey: crossSpaceKey) }
+        didSet { ConfigurationFile.shared.set(showCrossSpace, forKey: crossSpaceKey) }
     }
 
     @Published var currentDisplayOnly: Bool {
-        didSet { UserDefaults.standard.set(currentDisplayOnly, forKey: SwitchPreferences.currentDisplayOnlyKey) }
+        didSet { ConfigurationFile.shared.set(currentDisplayOnly, forKey: SwitchPreferences.currentDisplayOnlyKey) }
     }
 
     @Published var stickyMode: Bool {
-        didSet { UserDefaults.standard.set(stickyMode, forKey: SwitchPreferences.stickyModeKey) }
+        didSet { ConfigurationFile.shared.set(stickyMode, forKey: SwitchPreferences.stickyModeKey) }
     }
 
     @Published var disableMouse: Bool {
-        didSet { UserDefaults.standard.set(disableMouse, forKey: disableMouseKey) }
+        didSet { ConfigurationFile.shared.set(disableMouse, forKey: disableMouseKey) }
     }
 
     @Published var verticalList: Bool {
-        didSet { UserDefaults.standard.set(verticalList, forKey: SwitchPreferences.verticalListKey) }
+        didSet { ConfigurationFile.shared.set(verticalList, forKey: SwitchPreferences.verticalListKey) }
     }
 
     @Published var blacklist: Set<String> {
-        didSet { UserDefaults.standard.set(Array(blacklist), forKey: SwitchPreferences.blacklistKey) }
+        didSet { ConfigurationFile.shared.set(Array(blacklist), forKey: SwitchPreferences.blacklistKey) }
     }
 
     @Published var mruMixSpaces: Bool {
-        didSet { UserDefaults.standard.set(mruMixSpaces, forKey: mruMixSpacesKey) }
+        didSet { ConfigurationFile.shared.set(mruMixSpaces, forKey: mruMixSpacesKey) }
     }
 
     @Published var staticOrder: Bool {
-        didSet { UserDefaults.standard.set(staticOrder, forKey: SwitchPreferences.staticOrderKey) }
+        didSet { ConfigurationFile.shared.set(staticOrder, forKey: SwitchPreferences.staticOrderKey) }
     }
 
     @Published var appOrder: [String] {
-        didSet { UserDefaults.standard.set(appOrder, forKey: SwitchPreferences.appOrderKey) }
+        didSet { ConfigurationFile.shared.set(appOrder, forKey: SwitchPreferences.appOrderKey) }
     }
 
     @Published var includeWindowlessApps: Bool {
-        didSet { UserDefaults.standard.set(includeWindowlessApps, forKey: SwitchPreferences.includeWindowlessKey) }
+        didSet { ConfigurationFile.shared.set(includeWindowlessApps, forKey: SwitchPreferences.includeWindowlessKey) }
     }
 
     @Published var hideMenuBarIcon: Bool {
-        didSet { UserDefaults.standard.set(hideMenuBarIcon, forKey: SwitchPreferences.hideMenuBarIconKey) }
+        didSet { ConfigurationFile.shared.set(hideMenuBarIcon, forKey: SwitchPreferences.hideMenuBarIconKey) }
     }
 
     @Published var showThumbnails: Bool {
-        didSet { UserDefaults.standard.set(showThumbnails, forKey: SwitchPreferences.showThumbnailsKey) }
+        didSet { ConfigurationFile.shared.set(showThumbnails, forKey: SwitchPreferences.showThumbnailsKey) }
     }
 
     @Published var showStoplights: Bool {
-        didSet { UserDefaults.standard.set(showStoplights, forKey: SwitchPreferences.showStoplightsKey) }
+        didSet { ConfigurationFile.shared.set(showStoplights, forKey: SwitchPreferences.showStoplightsKey) }
     }
 
     @Published var verticalShowStoplights: Bool {
-        didSet { UserDefaults.standard.set(verticalShowStoplights, forKey: SwitchPreferences.verticalShowStoplightsKey) }
+        didSet { ConfigurationFile.shared.set(verticalShowStoplights, forKey: SwitchPreferences.verticalShowStoplightsKey) }
     }
 
     @Published var verticalShowPreview: Bool {
-        didSet { UserDefaults.standard.set(verticalShowPreview, forKey: SwitchPreferences.verticalShowPreviewKey) }
+        didSet { ConfigurationFile.shared.set(verticalShowPreview, forKey: SwitchPreferences.verticalShowPreviewKey) }
     }
 
     @Published var verticalShowHeader: Bool {
-        didSet { UserDefaults.standard.set(verticalShowHeader, forKey: SwitchPreferences.verticalShowHeaderKey) }
+        didSet { ConfigurationFile.shared.set(verticalShowHeader, forKey: SwitchPreferences.verticalShowHeaderKey) }
     }
 
     @Published var showHintStrip: Bool {
-        didSet { UserDefaults.standard.set(showHintStrip, forKey: SwitchPreferences.showHintStripKey) }
+        didSet { ConfigurationFile.shared.set(showHintStrip, forKey: SwitchPreferences.showHintStripKey) }
     }
 
     @Published var typeToFilter: Bool {
-        didSet { UserDefaults.standard.set(typeToFilter, forKey: SwitchPreferences.typeToFilterKey) }
+        didSet { ConfigurationFile.shared.set(typeToFilter, forKey: SwitchPreferences.typeToFilterKey) }
     }
 
     @Published var thumbnailHeight: Double {
-        didSet { UserDefaults.standard.set(thumbnailHeight, forKey: SwitchPreferences.thumbnailHeightKey) }
+        didSet { ConfigurationFile.shared.set(thumbnailHeight, forKey: SwitchPreferences.thumbnailHeightKey) }
     }
 
     @Published var appIconSize: Double {
-        didSet { UserDefaults.standard.set(appIconSize, forKey: SwitchPreferences.appIconSizeKey) }
+        didSet { ConfigurationFile.shared.set(appIconSize, forKey: SwitchPreferences.appIconSizeKey) }
     }
 
     @Published var gridColumns: Int {
-        didSet { UserDefaults.standard.set(gridColumns, forKey: SwitchPreferences.gridColumnsKey) }
+        didSet { ConfigurationFile.shared.set(gridColumns, forKey: SwitchPreferences.gridColumnsKey) }
     }
 
     @Published var pinnedBundleIDs: Set<String> {
-        didSet { UserDefaults.standard.set(Array(pinnedBundleIDs), forKey: SwitchPreferences.pinnedBundleIDsKey) }
+        didSet { ConfigurationFile.shared.set(Array(pinnedBundleIDs), forKey: SwitchPreferences.pinnedBundleIDsKey) }
     }
 
     private let accentKey = "switch.accent"

@@ -3,10 +3,42 @@ import AppKit
 @main
 struct Regressions {
     @MainActor static func main() {
+        checkConfigurationPersistence()
         runFunctionalChecks()
         HotkeyRegressions.run()
         PerformanceRegressions.run()
         print("Switch regression checks passed")
+    }
+
+    private static func checkConfigurationPersistence() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = directory.appendingPathComponent("switch/preferences.plist")
+        let suites = [UUID().uuidString, UUID().uuidString]
+        let original = UserDefaults(suiteName: suites[0])!
+        let rebuilt = UserDefaults(suiteName: suites[1])!
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            original.removePersistentDomain(forName: suites[0])
+            rebuilt.removePersistentDomain(forName: suites[1])
+        }
+
+        let shortcut = try! JSONEncoder().encode(HotkeyBinding.defaultCurrentApp)
+        let bindingKey = "switch.hotkey.allWindows"
+        original.set(shortcut, forKey: bindingKey)
+        original.set(true, forKey: "unrelated")
+        let first = ConfigurationFile(url: file, defaults: original)
+        first.load()
+        let migrated = NSDictionary(contentsOf: file)!
+        assert(migrated[bindingKey] as? Data == shortcut && migrated["unrelated"] == nil)
+        first.set(["com.apple.Terminal"], forKey: "switch.appOrder")
+
+        let second = ConfigurationFile(url: file, defaults: rebuilt)
+        second.load()
+        assert(rebuilt.data(forKey: bindingKey) == shortcut)
+        assert(rebuilt.stringArray(forKey: "switch.appOrder") == ["com.apple.Terminal"])
+        second.remove([bindingKey])
+        first.load()
+        assert(original.data(forKey: bindingKey) == nil && original.bool(forKey: "unrelated"))
     }
 
     // Release this model before the other suites pump the run loop. Its idle
@@ -31,6 +63,17 @@ struct Regressions {
         model.cancel()
         model.arm(.globalWindows, reverse: true)
         assert(model.selected == 11, "Global reverse summon must also go backward")
+
+        // Exercise the global picker even when the test process has no display.
+        WindowEnumerator.fixture = .init(activeSpace: Array(windows.prefix(2)), crossSpace: Array(windows.dropFirst(2)))
+        for reverse in [false, true] {
+            model.arm(.globalWindows, reverse: reverse)
+            assert(Set(model.windows.map(\.id)) == Set(windows.prefix(2).map(\.id)),
+                   "Global cycling must exclude every offscreen candidate")
+            model.cancel()
+        }
+        WindowEnumerator.fixture = .init(activeSpace: windows, crossSpace: [])
+        model.arm(.allWindows)
 
         for columns in 3...6 {
             prefs.gridColumns = columns
@@ -119,7 +162,7 @@ struct Regressions {
                     model.cancel()
                     prefs.includeWindowlessApps = false
                     model.arm(.globalWindows)
-                    assert(Set(model.windows.map(\.id)) == [201, 202, 203, 204], "Global must include every display and desktop regardless of display preference")
+                    assert(Set(model.windows.map(\.id)) == [201, 202], "Global must include onscreen windows on both displays regardless of display preference")
                     model.cancel()
                 }
             }

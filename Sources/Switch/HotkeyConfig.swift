@@ -256,7 +256,7 @@ final class HotkeyConfig {
             if let nv = newValue {
                 save(nv, key: stickyKey)
             } else {
-                defaults.removeObject(forKey: stickyKey)
+                ConfigurationFile.shared.set(nil, forKey: stickyKey)
                 NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
             }
         }
@@ -298,16 +298,10 @@ final class HotkeyConfig {
     }
 
     func resetToDefaults() {
-        defaults.removeObject(forKey: allKey)
-        defaults.removeObject(forKey: appKey)
-        defaults.removeObject(forKey: stickyKey)
-        defaults.removeObject(forKey: allForwardKey)
-        defaults.removeObject(forKey: allBackwardKey)
-        defaults.removeObject(forKey: appForwardKey)
-        defaults.removeObject(forKey: appBackwardKey)
-        defaults.removeObject(forKey: globalAllKey)
-        defaults.removeObject(forKey: globalAllForwardKey)
-        defaults.removeObject(forKey: globalAllBackwardKey)
+        ConfigurationFile.shared.remove([
+            allKey, appKey, stickyKey, allForwardKey, allBackwardKey, appForwardKey,
+            appBackwardKey, globalAllKey, globalAllForwardKey, globalAllBackwardKey
+        ])
         NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
     }
 
@@ -324,7 +318,7 @@ final class HotkeyConfig {
 
     private func save(_ b: HotkeyBinding, key: String) {
         if let data = try? JSONEncoder().encode(b) {
-            defaults.set(data, forKey: key)
+            ConfigurationFile.shared.set(data, forKey: key)
             NotificationCenter.default.post(name: Self.didChangeNotification, object: nil)
         }
     }

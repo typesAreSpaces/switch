@@ -28,7 +28,7 @@ After a verified replacement, it resets Accessibility and Screen Recording appro
 
 `tccutil` resets approval decisions; it does not guarantee removal of every stale row shown in System Settings. Launching the new app may immediately create a new “Switch” entry. Use `--no-launch` to inspect cleanup before launching. If stale rows remain after reopening Privacy & Security, select the old entry and use the remove (−) button where available. Grant the new app's permissions when prompted.
 
-Local builds use ad-hoc signing and remove quarantine metadata only from the rebuilt app. Gatekeeper remains enabled. The stable local bundle ID is `com.sanyamgarg.switch.local`, so the first local build has separate preferences and permission grants from the downloaded app. Accessibility and Screen Recording permissions may need to be re-enabled after ad-hoc rebuilds.
+Local builds use ad-hoc signing and remove quarantine metadata only from the rebuilt app. Gatekeeper remains enabled. The stable local bundle ID is `com.sanyamgarg.switch.local`, so macOS tracks its permission grants separately from the downloaded app. Accessibility and Screen Recording permissions may need to be re-enabled after ad-hoc rebuilds.
 
 For Developer ID signing and Apple notarization, use your own certificate and stored `notarytool` credentials:
 
@@ -40,6 +40,10 @@ bash scripts/install-local.sh \
 ```
 
 Run `bash scripts/install-local.sh --help` for installation directory, bundle ID, and launch options. Replacing the app bundle does not remove Homebrew's cask registration; a later Homebrew upgrade can replace the local build.
+
+## Configuration
+
+Switch stores customized shortcuts, appearance, app ordering, exclusions, and other preferences in `~/.config/switch/preferences.plist`. The first launch creates the file from the current build’s macOS preferences. Subsequent builds load the same file at startup and save changes as you make them. Settings without an override use the app defaults. To restore a backup, quit Switch, replace the file, and reopen the app.
 
 ## Star History
 
@@ -56,7 +60,7 @@ Or quit Switch and drag `Switch.app` from `/Applications` to the Trash.
 ## Shortcuts
 
 - ⌘-Tab cycles windows on the current display and desktop
-- ⌥⌘-Tab cycles windows across every display and desktop
+- ⌥⌘-Tab cycles onscreen windows across every display
 - Right Shift steps backward in either all-windows picker; Shift-Tab also cycles backward
 - ⌥-` cycles within the current app
 - type to filter inline
@@ -67,9 +71,9 @@ Or quit Switch and drag `Switch.app` from `/Applications` to the Trash.
 
 ## Cross-Space
 
-All Windows summon is limited to the desktop on the display under your pointer. Global All Windows summon includes every display and desktop, regardless of the display and cross-Space preferences. Windows on other Spaces are badged; picking one brings it to your current Space, except fullscreen windows, which retain their own Space.
+All Windows summon is limited to the desktop on the display under your pointer. Global All Windows cycles through windows macOS reports as onscreen across all displays. Minimized windows, hidden windows, and windows on inactive desktops are excluded.
 
-Settings → Picker → Cross-Space → Current app: other Spaces controls cross-Space inclusion for Current app summon. The recency setting controls whether global and cross-Space results are grouped by desktop or mixed by recent use.
+Settings → Picker → Cross-Space → Current app: other Spaces controls cross-Space inclusion for Current app summon. The recency setting controls whether Current app results are grouped by desktop or mixed by recent use.
 
 ## Current display only
 
@@ -88,10 +92,6 @@ Settings → General → Excluded apps. Hide windows from specific apps.
 Typing to filter automatically keeps the picker open when you release the shortcut modifier. Press ↵ to switch or Esc to cancel, even if you erase the filter. This lasts for the current picker session.
 
 Settings → Behavior → Sticky picker keeps the picker open without typing. Settings → Hotkeys → Sticky toggle binds a separate hotkey that flips sticky on or off at runtime.
-
-## Updates
-
-Built-in. Daily background check. Settings → About → Check for Updates for manual. EdDSA-signed appcast via Sparkle.
 
 ## Roadmap
 

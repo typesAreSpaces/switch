@@ -11,10 +11,6 @@ settings:
     #DEVELOPMENT_TEAM: "WCAFS55H9G"
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "Developer ID Application"
-packages:
-  Sparkle:
-    url: https://github.com/sparkle-project/Sparkle
-    from: 2.0.0
 schemes:
   Switch:
     build:
@@ -31,7 +27,6 @@ targets:
     sources:
       - path: Sources/Switch
     dependencies:
-      - package: Sparkle
       - framework: /System/Library/PrivateFrameworks/SkyLight.framework
         embed: false
     settings:

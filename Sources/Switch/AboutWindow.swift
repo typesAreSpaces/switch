@@ -92,20 +92,6 @@ struct AboutView: View {
                 AboutPill(title: "☕ Coffee", url: "https://www.paypal.com/paypalme/sanyamg0")
             }
 
-            Button {
-                AboutWindow.shared.dropLevelForDialog()
-                NotificationCenter.default.post(name: .switchCheckForUpdates, object: nil)
-            } label: {
-                Text("Check for Updates")
-                    .font(.system(size: 11, weight: .medium))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(Color.accentColor.opacity(0.14))
-                    .foregroundStyle(Color.accentColor)
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.plain)
-
             Spacer(minLength: 0)
             Text("© 2026 Sanyam Garg")
                 .font(.system(size: 10))
@@ -129,10 +115,6 @@ private struct AboutPill: View {
             .foregroundStyle(.primary)
             .clipShape(Capsule())
     }
-}
-
-extension AboutWindow {
-    func dropLevelForDialog() { window?.level = .normal }
 }
 
 enum BuildInfo {

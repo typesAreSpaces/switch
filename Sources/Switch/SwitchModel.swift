@@ -130,13 +130,14 @@ final class SwitchModel: ObservableObject {
         // is raised, all OTHER Arc windows don't cluster ahead of the previously-focused
         // window from a different app. CGWindowList z-order groups windows by app
         // when any one is raised, which is the wrong signal for a window switcher.
-        let allDisplays = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID, forceGlobal: mode == .globalWindows)
+        let includeWindowless = mode == .globalWindows && SwitchPreferences.shared.includeWindowlessApps
+        let allDisplays = WindowEnumerator.enumerate(scope: mode, frontmostPID: frontmostPID, forceGlobal: includeWindowless)
         let restrictDisplay = mode == .allWindows
             || (mode == .currentApp && SwitchPreferences.shared.currentDisplayOnly)
         let displayBounds = restrictDisplay ? WindowDisplayFilter.currentDisplayBounds() : nil
         let enumeration = WindowEnumerator.Enumeration(
             activeSpace: WindowDisplayFilter.filter(allDisplays.activeSpace, to: displayBounds),
-            crossSpace: mode == .allWindows ? [] : WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds)
+            crossSpace: mode == .currentApp ? WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds) : []
         )
         let activeFront = enumeration.activeSpace.first
         let ws: [WindowInfo]
@@ -163,7 +164,7 @@ final class SwitchModel: ObservableObject {
         var final = ws
         // Windowless apps have no desktop/display assignment, so they belong
         // only in the global picker when explicitly enabled.
-        if SwitchPreferences.shared.includeWindowlessApps && mode == .globalWindows {
+        if includeWindowless {
             let switchablePIDs = allDisplays.windowOwningPIDs
             let ownBundle = Bundle.main.bundleIdentifier
             let blacklist = SwitchPreferences.shared.blacklist

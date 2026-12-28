@@ -108,16 +108,15 @@ enum WindowEnumerator {
     static func enumerate(scope: HotkeyManager.Mode, frontmostPID: pid_t?, forceGlobal: Bool) -> Enumeration {
         let activeSpace = enumerate(option: [.optionOnScreenOnly, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
 
-        // All Windows is strictly the visible desktop. In particular, hidden
-        // and minimized windows must not leak in from another desktop through
-        // the cross-Space preference or their annotation flags.
-        if scope == .allWindows && !forceGlobal {
+        // Both all-window pickers use the onscreen list. A full ownership
+        // scan also counts offscreen windows for the windowless-app option.
+        if (scope == .allWindows || scope == .globalWindows) && !forceGlobal {
             return Enumeration(activeSpace: activeSpace, crossSpace: [])
         }
 
         // UserDefaults read direct — SwitchPreferences is @MainActor and this
         // static func runs from prewarm background queues.
-        let showCross = scope == .globalWindows || forceGlobal
+        let showCross = forceGlobal
             || ((UserDefaults.standard.object(forKey: "switch.showCrossSpace") as? Bool) ?? true)
         let everything = enumerate(option: [.optionAll, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
         let activeIDs = Set(activeSpace.map { $0.id })
@@ -127,7 +126,7 @@ enum WindowEnumerator {
         let annotated = annotateAndPrune(crossSpace)
         return Enumeration(
             activeSpace: activeSpace,
-            crossSpace: showCross ? annotated : annotated.filter { !$0.isCrossSpace },
+            crossSpace: scope == .globalWindows ? [] : (showCross ? annotated : annotated.filter { !$0.isCrossSpace }),
             windowOwningPIDs: Set((activeSpace + annotated).map { $0.pid })
         )
     }
@@ -215,7 +214,11 @@ enum WindowEnumerator {
             return []
         }
         let blacklist = Set(UserDefaults.standard.stringArray(forKey: SwitchPreferences.blacklistKey) ?? [])
-        let apps = Dictionary(uniqueKeysWithValues: NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) })
+        // A workspace snapshot can contain multiple entries with the same PID.
+        let apps = Dictionary(
+            NSWorkspace.shared.runningApplications.map { ($0.processIdentifier, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         var out: [WindowInfo] = []
         var seenIDs: Set<CGWindowID> = []
         for d in raw {

@@ -11,12 +11,6 @@ final class SettingsWindow {
 
     var isVisible: Bool { window?.isVisible == true }
 
-    /// Drop level so Sparkle's update sheet/window isn't covered by the floating Settings.
-    /// Restored to .floating when Settings regains key (see delegate).
-    func dropLevelForDialog() {
-        window?.level = .normal
-    }
-
     private init() {}
 
     func show() {

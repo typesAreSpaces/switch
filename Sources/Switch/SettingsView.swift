@@ -390,7 +390,7 @@ struct SettingsView: View {
                 section("Cross-Space") {
                     VStack(spacing: 0) {
                         row(title: "Current app: other Spaces",
-                            detail: "Include other desktops for Current app summon. All Windows stays on the current desktop; Global always includes every desktop.") {
+                            detail: "Include windows on other desktops when using Current app summon.") {
                             Toggle("", isOn: $prefs.showCrossSpace)
                                 .labelsHidden().toggleStyle(.switch)
                                 .tint(prefs.accent.color)
