@@ -68,8 +68,8 @@ struct Regressions {
         WindowEnumerator.fixture = .init(activeSpace: Array(windows.prefix(2)), crossSpace: Array(windows.dropFirst(2)))
         for reverse in [false, true] {
             model.arm(.globalWindows, reverse: reverse)
-            assert(Set(model.windows.map(\.id)) == Set(windows.prefix(2).map(\.id)),
-                   "Global cycling must exclude every offscreen candidate")
+            assert(Set(model.windows.map(\.id)) == Set(windows.map(\.id)),
+                   "Global cycling must include windows from every desktop")
             model.cancel()
         }
         WindowEnumerator.fixture = .init(activeSpace: windows, crossSpace: [])
@@ -162,7 +162,7 @@ struct Regressions {
                     model.cancel()
                     prefs.includeWindowlessApps = false
                     model.arm(.globalWindows)
-                    assert(Set(model.windows.map(\.id)) == [201, 202], "Global must include onscreen windows on both displays regardless of display preference")
+                    assert(Set(model.windows.map(\.id)) == [201, 202, 203, 204], "Global must include every display and desktop regardless of display preference")
                     model.cancel()
                 }
             }

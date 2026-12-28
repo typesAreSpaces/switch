@@ -137,7 +137,7 @@ final class SwitchModel: ObservableObject {
         let displayBounds = restrictDisplay ? WindowDisplayFilter.currentDisplayBounds() : nil
         let enumeration = WindowEnumerator.Enumeration(
             activeSpace: WindowDisplayFilter.filter(allDisplays.activeSpace, to: displayBounds),
-            crossSpace: mode == .currentApp ? WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds) : []
+            crossSpace: mode == .allWindows ? [] : WindowDisplayFilter.filter(allDisplays.crossSpace, to: displayBounds)
         )
         let activeFront = enumeration.activeSpace.first
         let ws: [WindowInfo]

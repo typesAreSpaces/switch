@@ -108,15 +108,17 @@ enum WindowEnumerator {
     static func enumerate(scope: HotkeyManager.Mode, frontmostPID: pid_t?, forceGlobal: Bool) -> Enumeration {
         let activeSpace = enumerate(option: [.optionOnScreenOnly, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
 
-        // Both all-window pickers use the onscreen list. A full ownership
-        // scan also counts offscreen windows for the windowless-app option.
-        if (scope == .allWindows || scope == .globalWindows) && !forceGlobal {
+        // All Windows is strictly the visible desktop. In particular, hidden
+        // and minimized windows must not leak in from another desktop through
+        // the cross-Space preference or their annotation flags. Global All
+        // Windows always spans every desktop.
+        if scope == .allWindows && !forceGlobal {
             return Enumeration(activeSpace: activeSpace, crossSpace: [])
         }
 
         // UserDefaults read direct — SwitchPreferences is @MainActor and this
         // static func runs from prewarm background queues.
-        let showCross = forceGlobal
+        let showCross = scope == .globalWindows || forceGlobal
             || ((UserDefaults.standard.object(forKey: "switch.showCrossSpace") as? Bool) ?? true)
         let everything = enumerate(option: [.optionAll, .excludeDesktopElements], scope: scope, frontmostPID: frontmostPID)
         let activeIDs = Set(activeSpace.map { $0.id })
@@ -126,7 +128,7 @@ enum WindowEnumerator {
         let annotated = annotateAndPrune(crossSpace)
         return Enumeration(
             activeSpace: activeSpace,
-            crossSpace: scope == .globalWindows ? [] : (showCross ? annotated : annotated.filter { !$0.isCrossSpace }),
+            crossSpace: showCross ? annotated : annotated.filter { !$0.isCrossSpace },
             windowOwningPIDs: Set((activeSpace + annotated).map { $0.pid })
         )
     }
